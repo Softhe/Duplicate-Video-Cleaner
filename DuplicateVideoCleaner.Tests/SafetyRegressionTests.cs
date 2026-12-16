@@ -142,6 +142,9 @@ internal static partial class SafetyRegressionTests
         Equal(longer, DuplicateScanner.ChooseKeeper([low, high, longer, unknown], KeepMode.BestQuality, file => metadata[file]));
         Equal(high, DuplicateScanner.ChooseKeeper([low, high], KeepMode.BestQuality, file => metadata[file]));
         Equal(low, DuplicateScanner.ChooseKeeper([low, high], KeepMode.BestQuality), "Without metadata the oldest is kept.");
+        var missing = new MediaMetadata(null, null, null, MetadataProbeStatus.Unavailable, "ffprobe was not found");
+        Equal(low, DuplicateScanner.ChooseKeeper([low, unknown], KeepMode.BestQuality, _ => missing),
+            "With ffprobe missing the oldest is kept, not the largest.");
         var twin = File("twin.mp4", 500, 4);
         metadata[twin] = metadata[high];
         Equal(high, DuplicateScanner.ChooseKeeper([high, twin], KeepMode.BestQuality, file => metadata[file]), "The oldest wins a tie.");

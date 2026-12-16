@@ -36,6 +36,9 @@
 - Only the eight most recently shown groups keep their file rows, so browsing large results no longer grows memory.
 - Turning thumbnails off or on no longer rebuilds the review, and rows stop requesting thumbnails while they are off.
 - The confirmation list is created on demand for large selections.
+- Best quality keeps the oldest file when no file in a group has metadata (for example without ffprobe), instead of the largest.
+- A verified copy whose kept file is gone can still be removed when another remaining copy is byte-identical; a survivor with different content is skipped instead of failing the removal.
+- Content checks mark files as pending before comparing them, so cancelling a retry never leaves a file looking unchecked or ticks one that differed. A reused hash or hard-link match is accepted only while the file still matches the scan. The retry summary includes every comparison it ran.
 - Screen readers no longer read the resolution, duration and size items in a file row as internal type names ("AttributeViewModel { Text = … }").
 - Export reports that were cancelled or failed now say whether any report was written.
 - A metadata or thumbnail parser that finished very quickly could lose its exit code, and the file was then reported as failed ("Process was not started by this object"). The sandbox now holds the parser's process handle from before it starts running.

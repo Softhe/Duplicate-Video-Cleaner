@@ -297,3 +297,7 @@ internal sealed class FileChangedException(string path)
 {
     internal string Path { get; } = path;
 }
+
+// A pinned survivor no longer has the same bytes as the file being removed. Removal tries the
+// next survivor before giving up.
+internal sealed class ContentMismatchException(string message) : IOException(message);

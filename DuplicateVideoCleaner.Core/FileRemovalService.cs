@@ -60,11 +60,12 @@ internal static class FileRemovalService
                 try
                 {
                     ValidateSnapshot(file);
+                    Action<PinnedSurvivor>? verify = entries[index].RequireIdentical
+                        ? pinned => pinned.RequireSameContent(file, status is null ? null
+                            : percent => status.Report($"{position}: comparing it with the kept copy ({percent}%)…"))
+                        : null;
                     using var survivor = entries[index].Survivors is { } survivors
-                        ? OpenSurvivor(survivors, entries[index].ProtectedSurvivor) : null;
-                    if (survivor is not null && entries[index].RequireIdentical)
-                        survivor.RequireSameContent(file, status is null ? null
-                            : percent => status.Report($"{position}: comparing it with the kept copy ({percent}%)…"));
+                        ? OpenSurvivor(survivors, entries[index].ProtectedSurvivor, verify) : null;
                     deleteFile(file, permanent);
                     removed.Add(file.FullPath);
                 }
@@ -103,13 +104,34 @@ internal static class FileRemovalService
         });
     }
 
-    private static PinnedSurvivor OpenSurvivor(IReadOnlyList<VideoCandidate> survivors, bool protectedMatch)
+    // With verify, a survivor counts only once verify accepts it; a survivor whose content differs
+    // is released and the next one is tried.
+    private static PinnedSurvivor OpenSurvivor(IReadOnlyList<VideoCandidate> survivors, bool protectedMatch, Action<PinnedSurvivor>? verify = null)
     {
+        IOException? contentMismatch = null;
         foreach (var survivor in survivors)
         {
-            try { return new PinnedSurvivor(survivor); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            PinnedSurvivor pinned;
+            try { pinned = new PinnedSurvivor(survivor); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            if (verify is null) return pinned;
+            try
+            {
+                verify(pinned);
+                return pinned;
+            }
+            catch (ContentMismatchException ex)
+            {
+                pinned.Dispose();
+                contentMismatch = ex;
+            }
+            catch
+            {
+                pinned.Dispose();
+                throw;
+            }
         }
+        if (contentMismatch is not null) throw contentMismatch;
         if (protectedMatch)
             throw new IOException("No unchanged matching protected clip is available. The original was kept. Scan again before retrying.");
         var kept = survivors.Count == 1 ? $" ({survivors[0].RelativePath})" : survivors.Count > 1 ? $" (any of {survivors.Count} files)" : string.Empty;
@@ -132,7 +154,7 @@ internal static class FileRemovalService
             using var stream = WindowsProbeSandbox.OpenReadOnlyMedia(removing.FullPath, allowDelete: true);
             FileSnapshot.ValidateReadHandle(stream.SafeFileHandle, removing);
             if (!ContentVerifier.StillIdentical(stream, _source, removing.Size, percent))
-                throw new IOException($"The copy being kept ({File.RelativePath}) no longer has the same content as this file, so this file was kept. Scan again before retrying.");
+                throw new ContentMismatchException($"The copy being kept ({File.RelativePath}) no longer has the same content as this file, so this file was kept. Scan again before retrying.");
         }
 
         internal PinnedSurvivor(VideoCandidate file)

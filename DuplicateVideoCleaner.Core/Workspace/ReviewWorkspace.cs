@@ -55,6 +55,7 @@ internal sealed class ReviewWorkspace(ActivityLog activity)
         Groups = groups;
         foreach (var (path, video) in reviewed) _reviewed[path] = video;
         _selected.UnionWith(selected);
+        CountRetryableChecks();
     }
 
     internal void Clear()
@@ -62,6 +63,7 @@ internal sealed class ReviewWorkspace(ActivityLog activity)
         Groups = [];
         Context = null;
         _reviewed.Clear();
+        _retryableChecks = 0;
         _selected.Clear();
         _visited.Clear();
         _undo.Clear();
@@ -150,13 +152,18 @@ internal sealed class ReviewWorkspace(ActivityLog activity)
         _reviewed.Clear();
         foreach (var (path, video) in session.Reviewed) _reviewed.Add(path, video);
         _session = session;
+        CountRetryableChecks();
         _undo.Clear();
         _redo.Clear();
     }
 
     // Files whose metadata read failed or timed out, or whose requested content check failed or
     // has not run against the current keeper. "Retry checks" works on these.
-    internal int RetryableChecks => _reviewed.Values.Count(video =>
+    // Counted when results change, not on each selection change (WPF re-queries commands then).
+    internal int RetryableChecks => _retryableChecks;
+    private int _retryableChecks;
+
+    private void CountRetryableChecks() => _retryableChecks = _reviewed.Values.Count(video =>
         video.Metadata.Status is MetadataProbeStatus.Failed or MetadataProbeStatus.TimedOut ||
         video.Content is ContentVerification.Pending or ContentVerification.Failed);
 
@@ -171,6 +178,7 @@ internal sealed class ReviewWorkspace(ActivityLog activity)
             .Where(file => _reviewed[file.FullPath].Metadata.Status is MetadataProbeStatus.Failed or MetadataProbeStatus.TimedOut).ToArray();
         var recovered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         ContentCheckSummary? content = null;
+        IReadOnlyList<DuplicateGroup> changed = [];
         try
         {
         if (failed.Length > 0 && probe.IsAvailable)
@@ -180,16 +188,22 @@ internal sealed class ReviewWorkspace(ActivityLog activity)
             foreach (var file in failed)
                 if (results.TryGetValue(file.FullPath, out var metadata) && metadata.Status == MetadataProbeStatus.Available) recovered.Add(file.FullPath);
             var lookup = _reviewed.ToDictionary(entry => entry.Key, entry => results.TryGetValue(entry.Key, out var fresh) && recovered.Contains(entry.Key) ? fresh : entry.Value.Metadata, StringComparer.OrdinalIgnoreCase);
-            var changed = Groups.Where(group => group.Files.Any(file => recovered.Contains(file.FullPath))).ToArray();
+            changed = Groups.Where(group => group.Files.Any(file => recovered.Contains(file.FullPath))).ToArray();
             foreach (var group in changed) ScanWorkflow.AssessGroup(group, lookup, _reviewed, context.KeepMode);
-            if (context.VerifyContent && changed.Length > 0) await ContentChecks.VerifyAsync(changed, _reviewed, status, cancellationToken);
+            if (context.VerifyContent && changed.Count > 0) content = await ContentChecks.VerifyAsync(changed, _reviewed, status, cancellationToken);
         }
-        if (context.VerifyContent) content = await ContentChecks.VerifyAsync(Groups, _reviewed, status, cancellationToken, retryOnly: true);
+        if (context.VerifyContent)
+        {
+            // Groups assessed again above were compared in full already.
+            var retried = await ContentChecks.VerifyAsync(Groups.Except(changed).ToArray(), _reviewed, status, cancellationToken, retryOnly: true);
+            content = content is null ? retried : content.Add(retried);
+        }
         }
         finally
         {
             // Results that finished before a cancellation are kept, so the session must match them.
             _session = new ReviewSession(Groups, _selected, Context, _reviewed);
+            CountRetryableChecks();
         }
         var stillFailing = _reviewed.Values.Count(video => video.Metadata.Status is MetadataProbeStatus.Failed or MetadataProbeStatus.TimedOut);
         var result = $"Retried checks: metadata read for {recovered.Count} of {failed.Length} file(s)";

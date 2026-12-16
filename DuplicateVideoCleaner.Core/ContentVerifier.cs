@@ -22,7 +22,13 @@ internal sealed class ContentVerifier
     {
         if (file.Size != reference.Size) return false;
         // Two names (hard links) for one file are the same bytes.
-        if (file.FileIdentity is not null && file.FileIdentity == reference.FileIdentity) return true;
+        // Both names must still match the scan.
+        if (file.FileIdentity is not null && file.FileIdentity == reference.FileIdentity)
+        {
+            Read(file, _ => { });
+            Read(reference, _ => { });
+            return true;
+        }
         if (file.Size > 3L * SampleBytes && !SamplesMatch(file, reference, cancellationToken)) return false;
         return Hash(file, cancellationToken).AsSpan().SequenceEqual(Hash(reference, cancellationToken));
     }
@@ -90,7 +96,13 @@ internal sealed class ContentVerifier
         var key = CacheKey(file);
         if (key is not null)
             lock (Gate)
-                if (HashCache.TryGetValue(key, out var cached)) { Interlocked.Increment(ref _hashCacheHits); return cached; }
+                if (HashCache.TryGetValue(key, out var cached))
+                {
+                    // A cached hash is only valid while the file still matches the scan.
+                    Read(file, _ => { });
+                    Interlocked.Increment(ref _hashCacheHits);
+                    return cached;
+                }
         byte[] hash = [];
         Read(file, stream =>
         {

@@ -9,6 +9,11 @@ internal sealed record ContentCheckSummary(int Compared, int Identical, int Diff
         $"{Identical} of {Compared} same-size suggestion(s) are identical; {Different} differ; {Failed} could not be read; {Changed} changed since the scan. " +
         $"Read {DisplayBytes(Work.BytesRead)}; {Work.HashesComputed} full hash(es), {Work.HashCacheHits} reused. {Elapsed.TotalSeconds:0.0}s.";
 
+    internal ContentCheckSummary Add(ContentCheckSummary other) => new(Compared + other.Compared, Identical + other.Identical,
+        Different + other.Different, Failed + other.Failed, Changed + other.Changed,
+        new(Work.BytesRead + other.Work.BytesRead, Work.HashesComputed + other.Work.HashesComputed, Work.HashCacheHits + other.Work.HashCacheHits),
+        Elapsed + other.Elapsed);
+
     private static string DisplayBytes(long bytes) => bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.0} GB" :
         bytes >= 1L << 20 ? $"{bytes / (double)(1L << 20):0.0} MB" : $"{bytes / 1024.0:0.0} KB";
 }
@@ -38,7 +43,13 @@ internal static class ContentChecks
                     if (expected && video.Content is ContentVerification.Pending or ContentVerification.Failed) pairs.Add((video, reference));
                     continue;
                 }
-                if (expected) pairs.Add((video, reference));
+                if (expected)
+                {
+                    // Pending until compared: a cancelled pass must not leave a file that looks unchecked
+                    // (and could be ticked) or keep a result from an earlier comparison.
+                    pairs.Add((video, reference));
+                    reviewed[file.FullPath] = video with { Content = ContentVerification.Pending, ContentComparedWith = null, ContentError = null };
+                }
                 else reviewed[file.FullPath] = video with { Content = ContentVerification.NotApplicable, ContentComparedWith = null, ContentError = null };
             }
         int identical = 0, different = 0, failed = 0, changed = 0;

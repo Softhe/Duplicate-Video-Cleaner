@@ -247,7 +247,7 @@ public static partial class DuplicateScanner
 
         (int Complete, long Pixels, long Duration, long Size) QualityKey(VideoCandidate file) => metadata(file) is { IsComplete: true } known
             ? (1, known.Pixels, known.Duration!.Value.Ticks, file.Size)
-            : (0, 0, 0, file.Size);
+            : (0, 0, 0, 0); // Unknown quality: equal keys, so the oldest is kept.
     }
 
     internal static string KeeperRule(KeepMode keepMode) => keepMode switch

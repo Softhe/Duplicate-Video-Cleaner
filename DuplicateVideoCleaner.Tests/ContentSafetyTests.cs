@@ -13,6 +13,9 @@ internal static partial class SafetyRegressionTests
         ("a file compared with a removed keeper is checked again against the new keeper", RebaseAfterKeeperRemoved),
         ("removal keeps a file whose verified keeper was rewritten with its times restored", KeeperRewrittenTimesRestored),
         ("a verified removal cannot fall back to unrelated footage", VerifiedFallback),
+        ("a verified removal skips a different survivor and uses an identical one", VerifiedFallbackSkipsDifferent),
+        ("a cancelled content pass leaves files pending, not unchecked", CancelledPassLeavesPending),
+        ("a reused hash or hard link is rejected once the file changed", ShortcutsRevalidate),
         ("removal catches changes outside all three samples", () => UnsampledChange(false)),
         ("rescanning discards stale hashes after a timestamp-preserving edit", () => UnsampledChange(true)),
         ("removal keeps a file whose kept copy was moved or locked", KeeperMovedOrLocked),
@@ -145,6 +148,60 @@ internal static partial class SafetyRegressionTests
         var outcome = await workspace.RemoveAsync(workspace.SelectedFiles(), permanent: true);
         True(File.Exists(copy), "An unrelated recording authorized removal.");
         Equal(1, outcome.Result.Failures.Count);
+    });
+
+    private static async Task VerifiedFallbackSkipsDifferent() => await WithFolderAsync(async root =>
+    {
+        var keeper = Write(root, "2026-08-02 10-00-00 first.mp4", 4096);
+        File.WriteAllBytes(Path.Combine(root, "2026-08-02 10-00-10 other.mp4"), Enumerable.Repeat((byte)8, 4096).ToArray());
+        var copy = Write(root, "2026-08-02 10-00-30 second.mp4", 4096);
+        Write(root, "2026-08-02 10-00-50 third.mp4", 4096);
+        var workspace = await Scan(root, new ScanContext(root, 60, KeepMode.Oldest, false, VerifyContent: true));
+        Equal(ContentVerification.Identical, workspace.Reviewed[copy].Content);
+        workspace.SelectAll(false);
+        workspace.SetSelected(workspace.Reviewed[copy].Candidate, true);
+        File.Move(keeper, keeper + ".away");
+        var outcome = await workspace.RemoveAsync(workspace.SelectedFiles(), permanent: true);
+        Equal(0, outcome.Result.Failures.Count, string.Join("; ", outcome.Result.Failures.Select(failure => failure.Error)));
+        False(File.Exists(copy), "The identical third copy should have allowed the removal.");
+    });
+
+    private static async Task CancelledPassLeavesPending() => await WithFolderAsync(async root =>
+    {
+        var (workspace, _, copy) = await ScanVerifiedPair(root);
+        var reviewed = workspace.Reviewed.ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.OrdinalIgnoreCase);
+        reviewed[copy] = reviewed[copy] with { Content = ContentVerification.Different };
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        try { await ContentChecks.VerifyAsync(workspace.Groups, reviewed, null, cancelled.Token); }
+        catch (OperationCanceledException) { }
+        Equal(ContentVerification.Pending, reviewed[copy].Content);
+        False(reviewed[copy].AutoSelect(AutoSelection.TimestampBased), "A file whose check was cancelled was ticked.");
+    });
+
+    private static async Task ShortcutsRevalidate() => await WithFolderAsync(async root =>
+    {
+        var keeper = Write(root, "2026-08-02 10-00-00 first.mp4", 4096);
+        var copy = Write(root, "2026-08-02 10-00-30 second.mp4", 4096);
+        var third = Write(root, "2026-08-02 10-00-40 third.mp4", 4096);
+        var workspace = await Scan(root, new ScanContext(root, 60, KeepMode.Oldest, false));
+        VideoCandidate Candidate(string path) => workspace.Reviewed[path].Candidate;
+        var verifier = new ContentVerifier();
+        True(verifier.AreIdentical(Candidate(copy), Candidate(keeper)), "The copies should match.");
+        File.SetLastWriteTimeUtc(keeper, File.GetLastWriteTimeUtc(keeper).AddMinutes(1));
+        try
+        {
+            verifier.AreIdentical(Candidate(third), Candidate(keeper));
+            True(false, "A cached hash was used for a file that changed.");
+        }
+        catch (FileChangedException) { }
+        var link = Candidate(copy) with { FullPath = keeper, FileIdentity = Candidate(copy).FileIdentity };
+        try
+        {
+            verifier.AreIdentical(Candidate(copy), link);
+            True(false, "A hard-link shortcut was taken for a path that no longer matches the scan.");
+        }
+        catch (FileChangedException) { }
     });
 
     private static async Task UnsampledChange(bool rescan) => await WithFolderAsync(async root =>
