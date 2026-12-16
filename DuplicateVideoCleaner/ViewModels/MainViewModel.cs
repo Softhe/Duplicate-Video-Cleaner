@@ -5,7 +5,7 @@ using DuplicateVideoCleaner.Themes;
 namespace DuplicateVideoCleaner.ViewModels;
 
 internal enum WorkspacePage { Scan, Review, Activity }
-internal enum BusyOperation { None, Scan, Export, Removal, Recovery }
+internal enum BusyOperation { None, Scan, Export, Removal, Recovery, Checks }
 
 // Placement of the main window in device pixels, as stored in settings.
 internal readonly record struct WindowPlacementSnapshot(int X, int Y, int Width, int Height, bool Maximized);
@@ -29,7 +29,8 @@ internal sealed class MainViewModel : ObservableObject
         Workspace = new ReviewWorkspace(Activity);
         FolderPicker = folderPicker ?? new NullFolderPicker();
         Shell = shell ?? new NullShellLauncher();
-        Scan = new ScanViewModel(this, new ScanWorkflow(probe ?? new MetadataProbe(), Activity), _settings);
+        Probe = probe ?? new MetadataProbe();
+        Scan = new ScanViewModel(this, new ScanWorkflow(Probe, Activity), _settings);
         Review = new ReviewViewModel(this);
         ActivityPage = new ActivityViewModel(this, recoveryList);
         NavigateCommand = new RelayCommand(parameter => Navigate(parameter is WorkspacePage page ? page : Enum.Parse<WorkspacePage>((string)parameter!)),
@@ -40,6 +41,7 @@ internal sealed class MainViewModel : ObservableObject
 
     internal ActivityLog Activity { get; }
     internal ReviewWorkspace Workspace { get; }
+    internal MetadataProbe Probe { get; }
     internal IFolderPicker FolderPicker { get; }
     internal IShellLauncher Shell { get; }
     public ScanViewModel Scan { get; }
@@ -105,7 +107,7 @@ internal sealed class MainViewModel : ObservableObject
             if (_settings.ShowThumbnails == value) return;
             _settings = _settings with { ShowThumbnails = value };
             if (Review.Thumbnails is { } thumbnails) thumbnails.Enabled = value;
-            Review.Reload();
+            Review.OnThumbnailsChanged();
             Raise();
             SaveSettings();
         }
@@ -174,7 +176,10 @@ internal sealed class MainViewModel : ObservableObject
             {
                 LastFolder = Scan.Folder.Trim(),
                 ThresholdSeconds = Scan.ThresholdSeconds,
-                KeepMode = Scan.KeepNewest ? KeepMode.Newest : KeepMode.Oldest,
+                KeepMode = Scan.KeepMode,
+                Grouping = Scan.Grouping,
+                AutoSelection = Scan.AutoSelection,
+                VerifyContent = Scan.VerifyContent,
                 IncludeSubfolders = Scan.IncludeSubfolders,
                 ProtectUndatedClips = Scan.ProtectUndated,
                 PermanentDeletion = Review.PermanentDeletion,
@@ -207,6 +212,7 @@ internal sealed class MainViewModel : ObservableObject
                 case BusyOperation.Scan: Scan.Cancel(); break;
                 case BusyOperation.Export: Review.CancelExport(); Review.Status = "Cancelling export before closing…"; break;
                 case BusyOperation.Recovery: ActivityPage.CancelForClose(); break;
+                case BusyOperation.Checks: Review.CancelChecks(); Review.Status = "Cancelling checks before closing…"; break;
                 default: Review.Status = "Waiting for removal results before closing…"; break;
             }
             return false;

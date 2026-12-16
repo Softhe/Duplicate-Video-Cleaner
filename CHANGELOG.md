@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.3.0 - 2026-12-16
+
+### Safer removal
+
+- Every removal now needs a surviving copy. Before a file is removed, the copy kept for it (the keeper, or another unselected file of its group or time window) is validated against the scan and held open until the removal finishes. If it is missing or changed, the file is kept and the failure asks for a rescan. Files are removed without a surviving copy only when every copy was selected and that was acknowledged.
+- The confirmation now shows the evidence behind the selection and the space freed, warns when suggested keepers are selected or files differ or could not be compared, and needs an acknowledgement before removing every copy of a recording or permanently deleting files with warnings. Permanent deletion with warnings uses a critical tone.
+- Missing metadata now shows **Not compared** instead of Low confidence.
+- Verified duplicates are compared in full with the surviving file before removal, including fallback and protected copies. Rescans and retries compute fresh hashes.
+- Removal shows which file it is on ("Removing file 2 of 5…") and, while a verified copy is compared with the kept file, how far the comparison has got. On slow storage that comparison can take minutes per large file.
+- Space freed by permanent deletion is shown as an estimate. Hard-linked files are counted as freeing nothing, and the confirmation says so.
+
+### Better suggestions
+
+- **Strict window** is the new default grouping: every file of a group starts within the window of its first file. **Chain neighbours** keeps the earlier behaviour, and chained groups longer than the window are flagged.
+- **Tick automatically** chooses which suggestions are ticked after a scan: **Strong matches** (the default), **Likely**, or **All by time** as before.
+- **Best quality** keeps the file with the highest resolution, then longest duration, then largest size.
+- **Verify identical content** compares same-size suggestions with their keeper by sampled bytes and then a full SHA-256 hash, and marks them **Identical** or **Different**. A file it could not read is marked **Verification failed**, and a file that changed since the scan **Changed since scan**. Under every tick policy, only files proven identical or plain metadata matches are ticked: different, failed, changed or not yet verified files are left for you, and a changed file cannot be removed until you scan again.
+- **Retry checks** in Review reads failed or timed-out metadata again and repeats content checks that failed, without a new scan. The selection is kept.
+- A metadata read that times out or meets a file locked by another program is retried once, with a time limit, before it is reported. Failed reads are no longer cached, so a later scan or retry reads the file again. The scan's performance entry counts retries and recoveries, and the content-check entry reports bytes read, hashes computed and reused, and time taken.
+- Dry-run reports include the evidence for each file, the grouping, selection and verification settings, and each content check (state, the file compared with, and any error), with a warning when selected files were not proven identical.
+
+### Review
+
+- Each file's badge shows what will happen to it. When the choice differs from the suggestion, the file says so; selecting the suggested keeper is highlighted.
+- Search by file name, folder or date (Ctrl+F) and filter groups: not yet reviewed, needs attention, identical or high confidence, with selected files, keeper selected, no copy will remain, longer than the window, or with protected clips. **Next unreviewed** (F8, Shift+F8 for the previous) steps through groups not yet opened, and the list shows how many have been reviewed.
+- Undo and redo for selection changes (Ctrl+Z, Ctrl+Y), up to 100 steps.
+- After a removal, Review stays on the same recording instead of the group with the same number.
+- Group headers show the confidence breakdown and warn when no copy will remain.
+- **Needs attention** also lists groups with a file whose content was different, could not be verified, or changed.
+
+### Fixes and performance
+
+- Ticking one file refreshes only that file and its group instead of every row. Selection counts are kept incrementally.
+- Only the eight most recently shown groups keep their file rows, so browsing large results no longer grows memory.
+- Turning thumbnails off or on no longer rebuilds the review, and rows stop requesting thumbnails while they are off.
+- The confirmation list is created on demand for large selections.
+- Screen readers no longer read the resolution, duration and size items in a file row as internal type names ("AttributeViewModel { Text = … }").
+- Export reports that were cancelled or failed now say whether any report was written.
+- A metadata or thumbnail parser that finished very quickly could lose its exit code, and the file was then reported as failed ("Process was not started by this object"). The sandbox now holds the parser's process handle from before it starts running.
+- The test runner reports skipped integration tests separately and can require them with `--require-integration`. UI tests run in Debug as well as Release.
+- Release qualification now also drives the packaged app through content verification and keeper revalidation under all three tick policies (`VerifiedContentSelectionAndKeeperRevalidation`), and requires evidence for each.
+- The solution build no longer builds the sandbox stand-in a second time beside the Tests project's publish of it. On a 4-core Windows 10 machine the two builds wrote the same output file at once and the build failed.
+- Sandboxed tests use a self-contained stand-in for ffprobe and ffmpeg (`DuplicateVideoCleaner.SandboxFixture`), so they no longer depend on how .NET is installed on the test machine, and check that it starts before relying on it for timeout and cancellation checks.
+- Packaged-app UI tests find the folder picker directly, retry UI Automation calls that time out (at most three times), and on failure save a screenshot, the visible control names and per-phase timings.
+
 ## 1.2.0 - 2026-11-24
 
 ### Redesigned interface

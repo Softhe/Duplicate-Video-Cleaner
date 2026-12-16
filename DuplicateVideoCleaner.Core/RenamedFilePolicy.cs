@@ -42,7 +42,7 @@ internal static class RenamedFilePolicy
             {
                 SuggestedKeep = false, RequiresProtectedMatch = true, ProtectedMatches = matches, InProtectedGroup = true,
                 OriginalKeeper = null,
-                Confidence = ConfidenceEvaluator.Evaluate(file, video.Metadata, matches[0], reviewed[matches[0].FullPath].Metadata)
+                Confidence = ConfidenceEvaluator.Assess(video, matches[0], reviewed[matches[0].FullPath].Metadata)
             };
         }
         foreach (var cluster in unmatched.GroupBy(file => file.TimeCluster))
@@ -57,7 +57,7 @@ internal static class RenamedFilePolicy
                 };
                 continue;
             }
-            var keep = DuplicateScanner.ChooseKeeper(originals, keepMode);
+            var keep = DuplicateScanner.ChooseKeeper(originals, keepMode, candidate => reviewed[candidate.FullPath].Metadata);
             var keepMetadata = reviewed[keep.FullPath].Metadata;
             foreach (var file in originals)
             {
@@ -66,7 +66,7 @@ internal static class RenamedFilePolicy
                 {
                     SuggestedKeep = ReferenceEquals(file, keep), RequiresProtectedMatch = false, ProtectedMatches = null,
                     InProtectedGroup = true, OriginalKeeper = keep,
-                    Confidence = ConfidenceEvaluator.Evaluate(file, video.Metadata, keep, keepMetadata)
+                    Confidence = ConfidenceEvaluator.Assess(video, keep, keepMetadata)
                 };
             }
         }

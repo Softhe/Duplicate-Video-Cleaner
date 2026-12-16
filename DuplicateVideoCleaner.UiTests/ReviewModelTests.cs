@@ -36,6 +36,8 @@ public sealed class ReviewModelTests
             StringAssert.Contains(row.Note!, "second favorite.mp4", "The note must name the protected clip that is the actual match.");
             Assert.IsTrue(row.Attributes.All(attribute => attribute.IsMatch), "The match's size (not the keeper's) is the reference.");
             StringAssert.Contains(row.Attributes[2].Text, "exact size");
+            // Item containers are named after their data object, so this is what a screen reader reads.
+            Assert.IsTrue(row.Attributes.All(attribute => attribute.ToString() == attribute.AutomationText));
             StringAssert.Contains(row.RoleNote, "its match");
             StringAssert.Contains(DryRunExporter.BuildCsv(new(Path.GetTempPath(), 60, KeepMode.Oldest, false,
                 [new(1, reviewed[original.FullPath], true)])), match.FullPath);
@@ -238,7 +240,7 @@ public sealed class ReviewModelTests
         foreach (var group in groups)
             foreach (var file in group.Files)
                 reviewed[file.FullPath] = new ReviewedVideo(file, new MediaMetadata(null, null, null, MetadataProbeStatus.Unavailable), DuplicateConfidence.Low, file == group.SuggestedKeep);
-        main.Workspace.Load(new ScanContext(Path.GetTempPath(), 60, KeepMode.Oldest, false), groups, reviewed, []);
+        main.Workspace.Load(new ScanContext(Path.GetTempPath(), 60, KeepMode.Oldest, false, AutoSelection: AutoSelection.TimestampBased), groups, reviewed, []);
         main.Review.Reload();
         main.OnResultsChanged();
         main.Navigate(WorkspacePage.Review);

@@ -208,14 +208,31 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <Border Background="{DynamicResource CautionTintBrush}" CornerRadius="{StaticResource ControlCorner}" Padding="12,10" Margin="0,14,0,0"
+              <Border CornerRadius="{StaticResource ControlCorner}" Padding="12,10" Margin="0,14,0,0"
                       Visibility="{Binding Warning, Converter={StaticResource Visible}}">
+                <Border.Style>
+                  <Style TargetType="Border">
+                    <Setter Property="Background" Value="{DynamicResource CautionTintBrush}" />
+                    <Setter Property="Tag" Value="{DynamicResource CautionBrush}" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding WarningTone}" Value="Critical">
+                        <Setter Property="Background" Value="{DynamicResource CriticalTintBrush}" />
+                        <Setter Property="Tag" Value="{DynamicResource CriticalBrush}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
                 <DockPanel>
-                  <TextBlock Style="{StaticResource IconText}" Text="&#xE7BA;" Foreground="{DynamicResource CautionBrush}" VerticalAlignment="Top" Margin="0,1,10,0" />
+                  <TextBlock Style="{StaticResource IconText}" Text="&#xE7BA;" Foreground="{Binding Tag, RelativeSource={RelativeSource AncestorType=Border}}"
+                             VerticalAlignment="Top" Margin="0,1,10,0" />
                   <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
                              AutomationProperties.Name="{Binding Warning, StringFormat=Warning: {0}}" />
                 </DockPanel>
               </Border>
+              <CheckBox Margin="0,12,0,0" IsChecked="{Binding IsAcknowledged}" Visibility="{Binding HasAcknowledgement, Converter={StaticResource Visible}}"
+                        AutomationProperties.Name="{Binding Acknowledgement}">
+                <TextBlock Text="{Binding Acknowledgement}" TextWrapping="Wrap" />
+              </CheckBox>
               <StackPanel Margin="0,14,0,0" Visibility="{Binding ListItems.Count, Converter={StaticResource Visible}}">
                 <TextBlock Text="{Binding ListHeading}" Style="{StaticResource CaptionText}" Margin="0,0,0,6" />
                 <ListBox ItemsSource="{Binding ListItems}" MaxHeight="132" AutomationProperties.Name="{Binding ListAutomationName}"

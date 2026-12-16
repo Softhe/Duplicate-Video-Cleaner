@@ -14,6 +14,18 @@ internal static class FileSnapshot
         return $"{info.VolumeSerialNumber:X8}:{info.FileIndexHigh:X8}{info.FileIndexLow:X8}";
     }
 
+    // How many names the file has. Removing one name of a hard-linked file frees no space.
+    // Returns 1 when it cannot be read, so the estimate errs towards the plain case.
+    internal static int LinkCount(string path)
+    {
+        try
+        {
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return GetFileInformationByHandle(handle, out var info) ? (int)Math.Max(1u, info.NumberOfLinks) : 1;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return 1; }
+    }
+
     internal static void DeleteValidated(VideoCandidate file)
     {
         using var directories = PinDirectories(Path.GetDirectoryName(Path.GetFullPath(file.FullPath))!);
@@ -49,7 +61,7 @@ internal static class FileSnapshot
         var fatFamily = IsFatFamily(handle);
         if (actual.FileIdentity != expected.FileIdentity || actual.Size != expected.Size ||
             !TimesMatch(actual.CreationTimeUtc, actual.LastWriteTimeUtc, expected.CreationTimeUtc, expected.LastWriteTimeUtc, fatFamily))
-            throw new IOException("The file changed since the scan. Scan again before continuing.");
+            throw new FileChangedException(expected.FullPath);
     }
 
     // FAT stores local times, which Windows converts with the current UTC offset: after a
@@ -276,4 +288,12 @@ internal static class FileSnapshot
         public uint FileIndexHigh;
         public uint FileIndexLow;
     }
+}
+
+// A file no longer matches its scan snapshot (identity, size or times). Callers that need to
+// tell a changed file from a read failure catch this before IOException.
+internal sealed class FileChangedException(string path)
+    : IOException("The file changed since the scan. Scan again before continuing.")
+{
+    internal string Path { get; } = path;
 }

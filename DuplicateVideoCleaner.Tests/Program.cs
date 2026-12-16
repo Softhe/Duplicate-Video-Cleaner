@@ -2,6 +2,7 @@ using DuplicateVideoCleaner;
 
 if (MetadataRegressionTests.TryRunFixture(args, out var fixtureExit)) return fixtureExit;
 if (args.Length > 0 && args[0] == "--measure-performance") return await PerformanceMeasurements.RunAsync(args);
+if (args.Length > 0 && args[0] == "--measure-verified-removal") return await RemovalMeasurements.RunAsync(args);
 
 var tests = new List<(string Name, Func<Task> Run)>
 {
@@ -9,7 +10,7 @@ var tests = new List<(string Name, Func<Task> Run)>
     ("creation time fallback", Sync(CreationTimeFallback)),
     ("transfer timestamp precedence", Sync(TransferTimestampPrecedence)),
     ("exact threshold and outside", Sync(ExactThresholdAndOutside)),
-    ("chained grouping", Sync(ChainedGrouping)),
+    ("strict and chained grouping", Sync(ChainedGrouping)),
     ("oldest and newest", Sync(OldestAndNewest)),
     ("extensions and recursion", Sync(ExtensionsAndRecursion)),
     ("settings defaults and corruption", Sync(SettingsDefaultsAndCorruption)),
@@ -35,21 +36,26 @@ tests.Add(("group confidence summarizes removal suggestions", Sync(RenamedFileTe
 tests.Add(("reconciliation drops protected-only groups only after successful removal", Sync(RenamedFileTests.ReconciliationDropsProtectedOnlyGroupsAfterSuccessfulRemoval)));
 tests.Add(("scanner cancellation and snapshots", Sync(ScannerRegressionTests.CancellationAndSnapshots)));
 tests.Add(("metadata real process cancellation and timeout", MetadataRegressionTests.ProcessesAndCancellation));
+tests.Add(("metadata read of a locked file is retried once and never cached", MetadataRegressionTests.MetadataRetry));
 tests.AddRange(ReviewRegressionTests.Cases);
 tests.AddRange(WorkspaceTests.Cases);
+tests.AddRange(SafetyRegressionTests.Cases);
 tests.AddRange(ThumbnailTests.Cases);
 tests.Add(("recovery round trip on FAT and exFAT test volumes", VolumeRegressionTests.RecoveryRoundTripOnTestVolumes));
 tests.Add(("real ffprobe reads large files through a read-only handle", VolumeRegressionTests.RealProbeSeeksLargeFilesWithoutCopying));
 var only = Array.IndexOf(args, "--only") is var at and >= 0 && at + 1 < args.Length ? args[at + 1] : null;
 if (only is not null) tests = tests.Where(test => test.Name.Contains(only, StringComparison.OrdinalIgnoreCase)).ToList();
 
-var failed = 0;
+// Release qualification passes --require-integration so a missing prerequisite fails the run.
+var requireIntegration = args.Contains("--require-integration");
+int passed = 0, failed = 0, skipped = 0;
 foreach (var test in tests)
 {
-    try { await test.Run(); Console.WriteLine($"PASS {test.Name}"); }
+    try { await test.Run(); passed++; Console.WriteLine($"PASS {test.Name}"); }
+    catch (TestSkipped skip) when (!requireIntegration) { skipped++; Console.WriteLine($"SKIP {test.Name}: {skip.Message}"); }
     catch (Exception ex) { failed++; Console.Error.WriteLine($"FAIL {test.Name}: {ex.Message}"); }
 }
-Console.WriteLine($"{tests.Count - failed}/{tests.Count} tests passed");
+Console.WriteLine($"{passed} passed, {failed} failed, {skipped} skipped, {tests.Count} total");
 return failed == 0 ? 0 : 1;
 
 static void FilenameTimestamp()
@@ -99,8 +105,17 @@ static void ChainedGrouping() => WithFolder(root =>
     Touch(root, "2025-01-01 10-00-00 a.mp4");
     Touch(root, "2025-01-01 10-00-50 b.mp4");
     Touch(root, "2025-01-01 10-01-40 c.mp4");
-    var groups = DuplicateScanner.Scan(root, 60, false, KeepMode.Oldest);
-    Equal(3, groups.Single().Files.Count);
+    // Chained windows link neighbours, so the group spans 100 s with a 60 s window.
+    var chained = DuplicateScanner.Scan(root, 60, false, KeepMode.Oldest, grouping: GroupingMode.Chained);
+    Equal(3, chained.Single().Files.Count);
+    // Strict windows (the default) measure from the first recording: c starts a new window.
+    var strict = DuplicateScanner.Scan(root, 60, false, KeepMode.Oldest);
+    Equal(2, strict.Single().Files.Count);
+    Touch(root, "2025-01-01 10-02-20 d.mp4");
+    strict = DuplicateScanner.Scan(root, 60, false, KeepMode.Oldest);
+    Equal(2, strict.Count);
+    Assert(strict.All(group => (group.Files[^1].Timestamp - group.Files[0].Timestamp).TotalSeconds <= 60), "A strict group exceeded its window.");
+    Equal(4, DuplicateScanner.Scan(root, 60, false, KeepMode.Oldest, grouping: GroupingMode.Chained).Single().Files.Count);
 });
 
 static void OldestAndNewest() => WithFolder(root =>
@@ -207,7 +222,7 @@ static void ConfidenceLevels()
     Equal(DuplicateConfidence.High, ConfidenceEvaluator.Evaluate(same, exact, reference, exact));
     Equal(DuplicateConfidence.Medium, ConfidenceEvaluator.Evaluate(differentSize, exact, reference, exact));
     Equal(DuplicateConfidence.Low, ConfidenceEvaluator.Evaluate(differentSize, otherResolution, reference, exact));
-    Equal(DuplicateConfidence.Low, ConfidenceEvaluator.Evaluate(same, new MediaMetadata(null, null, null, MetadataProbeStatus.Unavailable), reference, exact));
+    Equal(DuplicateConfidence.Unknown, ConfidenceEvaluator.Evaluate(same, new MediaMetadata(null, null, null, MetadataProbeStatus.Unavailable), reference, exact));
 }
 
 static void CacheInvalidationKey() => WithFolder(root =>

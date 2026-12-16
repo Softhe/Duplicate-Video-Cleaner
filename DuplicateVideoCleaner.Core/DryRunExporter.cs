@@ -4,7 +4,8 @@ using System.Text;
 namespace DuplicateVideoCleaner;
 
 internal sealed record DryRunRow(int Group, ReviewedVideo Video, bool Selected);
-internal sealed record DryRunContext(string Root, int ThresholdSeconds, KeepMode KeepMode, bool IncludeSubfolders, IReadOnlyList<DryRunRow> Rows, bool ProtectUndated = false);
+internal sealed record DryRunContext(string Root, int ThresholdSeconds, KeepMode KeepMode, bool IncludeSubfolders, IReadOnlyList<DryRunRow> Rows, bool ProtectUndated = false,
+    GroupingMode Grouping = GroupingMode.Strict, AutoSelection AutoSelection = AutoSelection.Conservative, bool VerifyContent = false);
 internal sealed record ExportResult(string? CsvPath, string? TextPath, IReadOnlyList<string> Errors);
 
 internal static class DryRunExporter
@@ -32,7 +33,7 @@ internal static class DryRunExporter
 
     private static void WriteCsv(TextWriter builder, DryRunContext context, CancellationToken cancellationToken)
     {
-        builder.WriteLine("Group,SelectedAction,SuggestedAction,Path,EffectiveTimestamp,TimestampSource,Duration,Resolution,Bytes,FormattedSize,Confidence,KeepRule,ThresholdSeconds,Scope,Retention,ProtectedMatchPath");
+        builder.WriteLine("Group,SelectedAction,SuggestedAction,Path,EffectiveTimestamp,TimestampSource,Duration,Resolution,Bytes,FormattedSize,Confidence,KeepRule,ThresholdSeconds,Scope,Retention,ProtectedMatchPath,Evidence,ContentCheck,ContentComparedWith,ContentError");
         foreach (var row in context.Rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -42,7 +43,8 @@ internal static class DryRunExporter
                 row.Group.ToString(CultureInfo.InvariantCulture), row.Selected ? "Remove" : "Keep", video.SuggestRemoval ? "Remove" : "Keep",
                 video.Candidate.FullPath, video.Candidate.Timestamp.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), video.Candidate.TimestampSource.ToString(),
                 video.Metadata.DurationText, video.Metadata.ResolutionText, video.Candidate.Size.ToString(CultureInfo.InvariantCulture), SizeFormatter.Format(video.Candidate.Size),
-                video.Confidence.ToString(), context.KeepMode.ToString(), context.ThresholdSeconds.ToString(CultureInfo.InvariantCulture), context.IncludeSubfolders ? "Recursive" : "Current folder", video.RetentionText, video.ProtectedReference?.FullPath ?? string.Empty
+                video.Confidence.ToString(), context.KeepMode.ToString(), context.ThresholdSeconds.ToString(CultureInfo.InvariantCulture), context.IncludeSubfolders ? "Recursive" : "Current folder", video.RetentionText, video.ProtectedReference?.FullPath ?? string.Empty, video.EvidenceText,
+                video.Content.ToString(), video.ContentComparedWith ?? string.Empty, video.ContentError ?? string.Empty
             };
             builder.WriteLine(string.Join(',', values.Select(EscapeCsv)));
         }
@@ -62,8 +64,17 @@ internal static class DryRunExporter
         builder.WriteLine("Duplicate Video Cleaner — Dry Run");
         builder.WriteLine($"Folder: {context.Root}");
         builder.WriteLine($"Settings: {context.ThresholdSeconds}s threshold; keep {context.KeepMode}; {(context.IncludeSubfolders ? "including subfolders" : "current folder only")}; {(context.ProtectUndated ? "protecting clips without a recording date in the name" : "undated clips not protected")}");
+        builder.WriteLine($"Grouping: {ScanContext.Describe(context.Grouping)}; {ScanContext.Describe(context.AutoSelection)}; content {(context.VerifyContent ? "verified for same-size files" : "not verified")}");
         builder.WriteLine($"Groups: {context.Rows.Select(row => row.Group).Distinct().Count()}; files: {context.Rows.Count}; selected: {selected.Count}; selected size: {SizeFormatter.Format(selected.Sum(row => row.Video.Candidate.Size))}");
         foreach (var confidence in Enum.GetValues<DuplicateConfidence>()) builder.WriteLine($"{confidence} confidence: {context.Rows.Count(row => row.Video.Confidence == confidence)}");
+        if (context.VerifyContent)
+        {
+            var states = context.Rows.Where(row => row.Video.Content is not (ContentVerification.NotRequested or ContentVerification.NotApplicable))
+                .GroupBy(row => row.Video.Content).OrderBy(state => state.Key).Select(state => $"{state.Key} {state.Count()}").ToArray();
+            builder.WriteLine($"Content checks: {(states.Length == 0 ? "none needed" : string.Join("; ", states))}");
+            var unproven = selected.Count(row => row.Video.ContentUnproven);
+            if (unproven > 0) builder.WriteLine($"Warning: {unproven} selected file(s) were not proven identical by the content check.");
+        }
         builder.WriteLine();
         foreach (var group in context.Rows.GroupBy(row => row.Group))
         {
@@ -72,7 +83,7 @@ internal static class DryRunExporter
             foreach (var row in group)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                builder.WriteLine($"  {(row.Selected ? "REMOVE" : "KEEP"),-6} [{row.Video.Confidence}] {row.Video.Candidate.RelativePath} | {row.Video.RetentionText}");
+                builder.WriteLine($"  {(row.Selected ? "REMOVE" : "KEEP"),-6} [{row.Video.ContentLabel ?? row.Video.Confidence.ToString()}] {row.Video.Candidate.RelativePath} | {row.Video.RetentionText} | {row.Video.EvidenceText}");
             }
         }
     }

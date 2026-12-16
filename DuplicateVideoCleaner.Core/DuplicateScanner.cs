@@ -3,7 +3,11 @@ using System.Text.RegularExpressions;
 namespace DuplicateVideoCleaner;
 
 public enum TimestampSource { FileName, CreationTime, LastWriteTime }
-public enum KeepMode { Oldest, Newest }
+public enum KeepMode { Oldest, Newest, BestQuality }
+
+// Strict: every file of a time group is within the window of the group's first recording.
+// Chained: each file is within the window of its neighbour, so a group can span much longer.
+public enum GroupingMode { Strict, Chained }
 
 public sealed record VideoCandidate(
     string FullPath,
@@ -32,17 +36,19 @@ public static partial class DuplicateScanner
         bool includeSubfolders,
         KeepMode keepMode,
         CancellationToken cancellationToken = default,
-        bool protectUndated = false) =>
-        ScanDetailed(rootPath, thresholdSeconds, includeSubfolders, keepMode, cancellationToken, protectUndated).Groups;
+        bool protectUndated = false,
+        GroupingMode grouping = GroupingMode.Strict) =>
+        ScanDetailed(rootPath, thresholdSeconds, includeSubfolders, keepMode, cancellationToken, protectUndated, grouping).Groups;
 
     public static ScanResult ScanDetailed(string rootPath, int thresholdSeconds, bool includeSubfolders,
-        KeepMode keepMode, CancellationToken cancellationToken = default, bool protectUndated = false) =>
+        KeepMode keepMode, CancellationToken cancellationToken = default, bool protectUndated = false,
+        GroupingMode grouping = GroupingMode.Strict) =>
         ScanDetailedCore(rootPath, thresholdSeconds, includeSubfolders, keepMode, cancellationToken,
-            path => Directory.EnumerateFileSystemEntries(path), protectUndated);
+            path => Directory.EnumerateFileSystemEntries(path), protectUndated, grouping);
 
     internal static ScanResult ScanDetailedCore(string rootPath, int thresholdSeconds, bool includeSubfolders,
         KeepMode keepMode, CancellationToken cancellationToken, Func<string, IEnumerable<string>> enumerateEntries,
-        bool protectUndated = false)
+        bool protectUndated = false, GroupingMode grouping = GroupingMode.Strict)
     {
         if (string.IsNullOrWhiteSpace(rootPath)) throw new ArgumentException("A folder is required.", nameof(rootPath));
         if (thresholdSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(thresholdSeconds), "Threshold must be positive.");
@@ -124,13 +130,15 @@ public static partial class DuplicateScanner
         });
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Time windows as index ranges over the sorted candidates.
+        // Time windows as index ranges over the sorted candidates. A strict window is measured
+        // from its first recording; a chained window from the previous recording.
         var windows = new List<(int Start, int Count)>();
         var start = 0;
         for (var index = 1; index <= candidates.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (index < candidates.Count && (candidates[index].Timestamp - candidates[index - 1].Timestamp).TotalSeconds <= thresholdSeconds)
+            var anchor = grouping == GroupingMode.Chained ? index - 1 : start;
+            if (index < candidates.Count && (candidates[index].Timestamp - candidates[anchor].Timestamp).TotalSeconds <= thresholdSeconds)
                 continue;
             windows.Add((start, index - start));
             start = index;
@@ -218,12 +226,36 @@ public static partial class DuplicateScanner
         groups.Add(new DuplicateGroup(groups.Count + 1, files.ToArray(), keep));
     }
 
-    internal static VideoCandidate ChooseKeeper(IReadOnlyList<VideoCandidate> files, KeepMode keepMode)
+    // Files are in timestamp order and protected clips are always preferred. Best quality needs
+    // metadata: highest resolution, then longest, then largest file, and the oldest wins a tie.
+    // Without metadata (during enumeration, or when ffprobe is missing) the oldest is kept.
+    internal static VideoCandidate ChooseKeeper(IReadOnlyList<VideoCandidate> files, KeepMode keepMode,
+        Func<VideoCandidate, MediaMetadata?>? metadata = null)
     {
         var protectedFiles = files.Where(file => file.IsProtected).ToArray();
         IReadOnlyList<VideoCandidate> eligible = protectedFiles.Length > 0 ? protectedFiles : files;
-        return keepMode == KeepMode.Oldest ? eligible[0] : eligible[^1];
+        if (keepMode == KeepMode.Newest) return eligible[^1];
+        if (keepMode != KeepMode.BestQuality || metadata is null) return eligible[0];
+        var best = eligible[0];
+        var bestKey = QualityKey(best);
+        foreach (var file in eligible.Skip(1))
+        {
+            var key = QualityKey(file);
+            if (key.CompareTo(bestKey) > 0) (best, bestKey) = (file, key);
+        }
+        return best;
+
+        (int Complete, long Pixels, long Duration, long Size) QualityKey(VideoCandidate file) => metadata(file) is { IsComplete: true } known
+            ? (1, known.Pixels, known.Duration!.Value.Ticks, file.Size)
+            : (0, 0, 0, file.Size);
     }
+
+    internal static string KeeperRule(KeepMode keepMode) => keepMode switch
+    {
+        KeepMode.Newest => "newest",
+        KeepMode.BestQuality => "best quality",
+        _ => "oldest"
+    };
 
     private static IReadOnlyList<DuplicateGroup> IncludeProtectedMatches(IReadOnlyList<(int Start, int Count)> windows,
         IReadOnlyList<VideoCandidate> candidates, KeepMode keepMode, CancellationToken cancellationToken)

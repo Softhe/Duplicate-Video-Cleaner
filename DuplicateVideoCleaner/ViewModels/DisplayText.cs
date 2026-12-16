@@ -41,6 +41,34 @@ internal static class DisplayText
         _ => "time from creation date"
     };
 
+    // Confidence in counts ("2 identical · 1 not compared"), on chips and as a title.
+    internal static string Confidence(DuplicateConfidence confidence) => confidence switch
+    {
+        DuplicateConfidence.Identical => "identical",
+        DuplicateConfidence.High => "high",
+        DuplicateConfidence.Medium => "possible",
+        DuplicateConfidence.Unknown => "not compared",
+        _ => "different"
+    };
+
+    internal static string ConfidenceLabel(DuplicateConfidence confidence) => confidence switch
+    {
+        DuplicateConfidence.Identical => "Identical",
+        DuplicateConfidence.High => "High",
+        DuplicateConfidence.Medium => "Possible",
+        DuplicateConfidence.Unknown => "Not compared",
+        _ => "Different"
+    };
+
+    internal static string ConfidenceTitle(DuplicateConfidence confidence) => confidence switch
+    {
+        DuplicateConfidence.Identical => "Identical content",
+        DuplicateConfidence.High => "High confidence",
+        DuplicateConfidence.Medium => "Possible match",
+        DuplicateConfidence.Unknown => "Not compared",
+        _ => "Likely different"
+    };
+
     internal static string Folder(string relativePath)
     {
         var directory = Path.GetDirectoryName(relativePath);

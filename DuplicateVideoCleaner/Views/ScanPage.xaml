@@ -6,6 +6,7 @@
   <UserControl.Resources>
     <views:VisibleWhenConverter x:Key="Visible" />
     <views:VisibleWhenConverter x:Key="Hidden" Invert="True" />
+    <views:EnumIsConverter x:Key="EnumIs" />
     <!-- One settings row: title + description on the left, control on the right -->
     <Style TargetType="Grid" x:Key="SettingRow">
       <Setter Property="MinHeight" Value="66" />
@@ -57,7 +58,7 @@
             </Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center">
               <TextBlock Text="Time window" />
-              <TextBlock Text="Recordings that start within this many seconds of a neighbour are grouped" Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
+              <TextBlock Text="How far apart recordings may start and still be grouped as possible copies" Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
               <Grid Width="104">
@@ -90,17 +91,77 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
+            <StackPanel VerticalAlignment="Center" Margin="0,10">
+              <TextBlock Text="Grouping" />
+              <TextBlock Text="{Binding GroupingHint}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Grid.Column="1" Style="{StaticResource SegmentContainer}" VerticalAlignment="Center" Margin="16,0,0,0"
+                    AutomationProperties.Name="Grouping">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="Grouping" Content="Strict window"
+                             IsChecked="{Binding Grouping, Converter={StaticResource EnumIs}, ConverterParameter=Strict}" AutomationProperties.Name="Strict time window" />
+                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="Grouping" Content="Chain neighbours"
+                             IsChecked="{Binding Grouping, Converter={StaticResource EnumIs}, ConverterParameter=Chained}" AutomationProperties.Name="Chain neighbouring recordings" />
+              </StackPanel>
+            </Border>
+          </Grid>
+          <Border Style="{StaticResource Divider}" />
+          <Grid Style="{StaticResource SettingRow}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,10">
               <TextBlock Text="Keep in each group" />
-              <TextBlock Text="The suggested keeper in each group" Style="{StaticResource CaptionText}" />
+              <TextBlock Text="{Binding KeepModeHint}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
             </StackPanel>
             <Border Grid.Column="1" Style="{StaticResource SegmentContainer}" VerticalAlignment="Center" Margin="16,0,0,0"
                     AutomationProperties.Name="File to keep">
               <StackPanel Orientation="Horizontal">
-                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="Keep" Content="Oldest" IsChecked="{Binding KeepOldest}" AutomationProperties.Name="Keep oldest" />
-                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="Keep" Content="Newest" IsChecked="{Binding KeepNewest}" AutomationProperties.Name="Keep newest" />
+                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="Keep" Content="Oldest"
+                             IsChecked="{Binding KeepMode, Converter={StaticResource EnumIs}, ConverterParameter=Oldest}" AutomationProperties.Name="Keep oldest" />
+                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="Keep" Content="Newest"
+                             IsChecked="{Binding KeepMode, Converter={StaticResource EnumIs}, ConverterParameter=Newest}" AutomationProperties.Name="Keep newest" />
+                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="Keep" Content="Best quality"
+                             IsChecked="{Binding KeepMode, Converter={StaticResource EnumIs}, ConverterParameter=BestQuality}" AutomationProperties.Name="Keep best quality" />
               </StackPanel>
             </Border>
+          </Grid>
+          <Border Style="{StaticResource Divider}" />
+          <Grid Style="{StaticResource SettingRow}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,10">
+              <TextBlock Text="Tick automatically" />
+              <TextBlock Text="{Binding AutoSelectionHint}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Grid.Column="1" Style="{StaticResource SegmentContainer}" VerticalAlignment="Center" Margin="16,0,0,0"
+                    AutomationProperties.Name="Automatic selection">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="AutoSelection" Content="Strong matches"
+                             IsChecked="{Binding AutoSelection, Converter={StaticResource EnumIs}, ConverterParameter=Conservative}" AutomationProperties.Name="Tick strong matches only" />
+                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="AutoSelection" Content="Likely"
+                             IsChecked="{Binding AutoSelection, Converter={StaticResource EnumIs}, ConverterParameter=Balanced}" AutomationProperties.Name="Tick likely matches" />
+                <RadioButton Style="{StaticResource SegmentRadio}" GroupName="AutoSelection" Content="All by time"
+                             IsChecked="{Binding AutoSelection, Converter={StaticResource EnumIs}, ConverterParameter=TimestampBased}" AutomationProperties.Name="Tick every timestamp suggestion" />
+              </StackPanel>
+            </Border>
+          </Grid>
+          <Border Style="{StaticResource Divider}" />
+          <Grid Style="{StaticResource SettingRow}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,10">
+              <TextBlock Text="Verify identical content" />
+              <TextBlock Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                         Text="Reads same-size suggestions in full and compares every byte. Slower on large libraries, but tells exact copies apart from similar recordings." />
+            </StackPanel>
+            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding VerifyContent}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Verify identical content" />
           </Grid>
           <Border Style="{StaticResource Divider}" />
           <Grid Style="{StaticResource SettingRow}">

@@ -265,7 +265,7 @@ internal sealed class ActivityViewModel : ObservableObject
         {
             var dialog = new DialogViewModel(
                 selected.Length == 1 ? "Permanently delete this file?" : $"Permanently delete {selected.Length} files?",
-                $"This cannot be undone. {DisplayText.Size(selected.Sum(entry => entry.Size))} will be freed.", "Cancel", "Delete permanently", primaryIsDestructive: true)
+                $"This cannot be undone. About {DisplayText.Size(selected.Sum(entry => entry.Size))} will be freed.", "Cancel", "Delete permanently", primaryIsDestructive: true)
             {
                 ListHeading = "Files to delete",
                 ListItems = selected.Select(entry => new DialogListItem(Path.GetFileName(entry.OriginalPath), entry.OriginalPath)).ToArray(),

@@ -224,6 +224,10 @@ internal sealed class SandboxedProcess : IDisposable
                 finally { SetErrorMode(previous); }
             }
             process = Process.GetProcessById(native.ProcessId);
+            // Open the Process object's own handle while the child is still suspended. The native
+            // handle is closed below, and a child that exits before anything holds a handle would
+            // leave no exit code to read ("Process was not started by this object").
+            _ = process.Handle;
             if (!AssignProcessToJobObject(job, native.Process)) throw Error("Assign isolated metadata job");
             VerifyToken(native.Process, sid);
             if (!IsProcessInJob(native.Process, job, out var inJob) || !inJob) throw new IOException("Metadata job isolation could not be verified.");

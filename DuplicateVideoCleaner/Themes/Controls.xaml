@@ -742,6 +742,12 @@
     <Setter Property="TextElement.FontSize" Value="11.5" />
     <Setter Property="TextElement.FontWeight" Value="SemiBold" />
     <Style.Triggers>
+      <!-- Identical: verified bytes; High: metadata match; Medium: possible; Unknown: not compared (neutral); Low: different -->
+      <Trigger Property="Tag" Value="Identical">
+        <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource SuccessBrush}" />
+      </Trigger>
       <Trigger Property="Tag" Value="High">
         <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
         <Setter Property="BorderBrush" Value="Transparent" />

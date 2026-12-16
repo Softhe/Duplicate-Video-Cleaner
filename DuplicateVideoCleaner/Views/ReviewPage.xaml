@@ -12,6 +12,11 @@
     <KeyBinding Modifiers="Alt" Key="S" Command="{Binding SelectSuggestedCommand}" />
     <KeyBinding Modifiers="Alt" Key="A" Command="{Binding SelectAllCommand}" />
     <KeyBinding Modifiers="Alt" Key="N" Command="{Binding SelectNoneCommand}" />
+    <KeyBinding Modifiers="Control" Key="Z" Command="{Binding UndoCommand}" />
+    <KeyBinding Modifiers="Control" Key="Y" Command="{Binding RedoCommand}" />
+    <KeyBinding Modifiers="Control+Shift" Key="Z" Command="{Binding RedoCommand}" />
+    <KeyBinding Key="F8" Command="{Binding NextUnreviewedCommand}" />
+    <KeyBinding Modifiers="Shift" Key="F8" Command="{Binding PreviousUnreviewedCommand}" />
   </UserControl.InputBindings>
 
   <Grid>
@@ -21,7 +26,7 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- Header: title, scan settings line, bulk selection, Rescan and overflow -->
+    <!-- Header: title, scan settings line, undo/redo, bulk selection, Rescan and overflow -->
     <Grid Margin="24,20,24,14">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
@@ -36,12 +41,19 @@
                    AutomationProperties.Name="{Binding Status, StringFormat=Review status: {0}}" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,6,0,0">
+        <Button Width="34" Padding="0" Command="{Binding UndoCommand}" AutomationProperties.Name="Undo selection change" ToolTip="Undo selection change (Ctrl+Z)">
+          <TextBlock Style="{StaticResource IconText}" Text="&#xE7A7;" FontSize="14" />
+        </Button>
+        <Button Width="34" Padding="0" Margin="4,0,8,0" Command="{Binding RedoCommand}" AutomationProperties.Name="Redo selection change" ToolTip="Redo selection change (Ctrl+Y)">
+          <TextBlock Style="{StaticResource IconText}" Text="&#xE7A6;" FontSize="14" />
+        </Button>
         <Border Style="{StaticResource SegmentContainer}" AutomationProperties.Name="Select">
           <StackPanel Orientation="Horizontal">
             <Button Style="{StaticResource SegmentButton}" Content="Suggested" Command="{Binding SelectSuggestedCommand}"
-                    AutomationProperties.Name="Select all suggested removals" ToolTip="Select every suggested removal (Alt+S)" />
+                    AutomationProperties.Name="Select all suggested removals"
+                    ToolTip="In every group, tick the suggestions your automatic-selection rule accepts and clear the rest (Alt+S)" />
             <Button Style="{StaticResource SegmentButton}" Content="All" Command="{Binding SelectAllCommand}"
-                    AutomationProperties.Name="Select all files" ToolTip="Select every file that can be removed (Alt+A)" />
+                    AutomationProperties.Name="Select all files" ToolTip="Select every file that can be removed, in every group (Alt+A)" />
             <Button Style="{StaticResource SegmentButton}" Content="None" Command="{Binding SelectNoneCommand}"
                     AutomationProperties.Name="Clear all selections" ToolTip="Clear every selection (Alt+N)" />
           </StackPanel>
@@ -71,51 +83,106 @@
     <!-- Master–detail: groups on the left, the selected group's files on the right -->
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="300" />
+        <ColumnDefinition Width="320" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
       <Border Grid.ColumnSpan="3" Style="{StaticResource Divider}" VerticalAlignment="Top" />
 
-      <ListBox x:Name="GroupList" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}" Padding="8,8,6,8"
-               AutomationProperties.Name="Duplicate groups" IsEnabled="{Binding IsWorking, Converter={StaticResource Not}}">
-        <ListBox.ItemContainerStyle>
-          <Style TargetType="ListBoxItem" BasedOn="{StaticResource SelectableItem}">
-            <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
-            <Setter Property="Padding" Value="14,9,10,9" />
-          </Style>
-        </ListBox.ItemContainerStyle>
-        <ListBox.ItemTemplate>
-          <DataTemplate>
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                  <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" Margin="0,0,8,0">
-                    <TextBlock.Style>
-                      <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
-                        <Style.Triggers>
-                          <DataTrigger Binding="{Binding AllSelected}" Value="True">
-                            <Setter Property="Foreground" Value="{DynamicResource CautionBrush}" />
-                          </DataTrigger>
-                        </Style.Triggers>
-                      </Style>
-                    </TextBlock.Style>
-                  </TextBlock>
-                  <Border Style="{StaticResource ConfidenceChip}" Tag="{Binding ConfidenceKey}">
-                    <TextBlock Text="{Binding ConfidenceText}" />
-                  </Border>
-                </StackPanel>
+      <DockPanel IsEnabled="{Binding IsWorking, Converter={StaticResource Not}}">
+        <!-- Search and filter -->
+        <StackPanel DockPanel.Dock="Top" Margin="14,12,10,4">
+          <Grid>
+            <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" Padding="30,5,10,6"
+                     AutomationProperties.Name="Search groups by file name, folder or date" ToolTip="Search file names, folders and dates (Ctrl+F)" />
+            <TextBlock Style="{StaticResource IconText}" Text="&#xE721;" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left"
+                       Foreground="{DynamicResource TextTertiaryBrush}" IsHitTestVisible="False" />
+            <TextBlock Text="Search files, folders, dates" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                       Foreground="{DynamicResource TextTertiaryBrush}" Visibility="{Binding SearchText, Converter={StaticResource Hidden}}" />
+          </Grid>
+          <Grid Margin="0,6,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ComboBox ItemsSource="{Binding FilterNames}" SelectedIndex="{Binding FilterIndex}" AutomationProperties.Name="Show groups" ToolTip="Show only some groups" />
+            <Button Grid.Column="1" Width="32" Padding="0" Margin="6,0,0,0" Command="{Binding ClearFilterCommand}" AutomationProperties.Name="Clear search and filter"
+                    ToolTip="Clear search and filter">
+              <TextBlock Style="{StaticResource IconText}" Text="&#xE894;" FontSize="12" />
+            </Button>
+          </Grid>
+          <Grid Margin="2,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding ListSummary}" Style="{StaticResource TertiaryCaptionText}" VerticalAlignment="Center"
+                       AutomationProperties.Name="{Binding ListSummary}" />
+            <Button Grid.Column="1" Style="{StaticResource SubtleButton}" Padding="8,2" Command="{Binding NextUnreviewedCommand}"
+                    AutomationProperties.Name="Next group not yet reviewed" ToolTip="Next group not yet reviewed (F8; Shift+F8 for the previous)">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Next unreviewed" FontSize="12" />
+                <TextBlock Style="{StaticResource IconText}" Text="&#xE72A;" FontSize="10" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
-              <TextBlock Grid.Column="1" Text="{Binding SizeText}" Style="{StaticResource BodyStrongText}" FontSize="13" Margin="8,0,0,0" />
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+            </Button>
+          </Grid>
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Top" Text="No groups match the search and filter." Style="{StaticResource SecondaryText}" Margin="16,16,10,0"
+                   TextWrapping="Wrap" Visibility="{Binding HasNoMatches, Converter={StaticResource Visible}}" />
+
+        <ListBox x:Name="GroupList" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}" Padding="8,4,6,8"
+                 AutomationProperties.Name="Duplicate groups">
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem" BasedOn="{StaticResource SelectableItem}">
+              <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+              <Setter Property="Padding" Value="14,9,10,9" />
+            </Style>
+          </ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource IconText}" Text="&#xE73E;" FontSize="10" Margin="0,0,6,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextTertiaryBrush}" Visibility="{Binding IsReviewed, Converter={StaticResource Visible}}"
+                               ToolTip="Reviewed" />
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="{Binding SelectionText}" VerticalAlignment="Center" Margin="0,0,8,0">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding AllSelected}" Value="True">
+                              <Setter Property="Foreground" Value="{DynamicResource CautionBrush}" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <Border Style="{StaticResource ConfidenceChip}" Tag="{Binding ConfidenceKey}">
+                      <TextBlock Text="{Binding ConfidenceText}" />
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="8,0,0,0" HorizontalAlignment="Right">
+                  <TextBlock Text="{Binding SizeText}" Style="{StaticResource BodyStrongText}" FontSize="13" HorizontalAlignment="Right" />
+                  <TextBlock Style="{StaticResource IconText}" Text="&#xE7BA;" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Right"
+                             Foreground="{DynamicResource CautionBrush}" ToolTip="Needs attention: no copy will remain, the group is longer than the window, or the evidence is weak">
+                    <TextBlock.Visibility>
+                      <Binding Path="NeedsAttention" Converter="{StaticResource Visible}" />
+                    </TextBlock.Visibility>
+                  </TextBlock>
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
 
       <Border Grid.Column="1" Width="1" Background="{DynamicResource DividerBrush}" />
 
@@ -137,16 +204,26 @@
             <TextBlock Style="{StaticResource CaptionText}" FontSize="13" Margin="0,6,0,0" TextWrapping="Wrap">
               <Run Text="{Binding RangeText, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ConfidenceExplanation, Mode=OneWay}" />
             </TextBlock>
+            <TextBlock Text="{Binding ConfidenceBreakdown, StringFormat=Suggested removals: {0}}" Style="{StaticResource TertiaryCaptionText}" Margin="0,3,0,0"
+                       TextWrapping="Wrap" Visibility="{Binding ConfidenceBreakdown, Converter={StaticResource Visible}}" />
+            <DockPanel Margin="0,6,0,0" Visibility="{Binding SpanWarning, Converter={StaticResource Visible}}">
+              <TextBlock Style="{StaticResource IconText}" Text="&#xE7BA;" FontSize="12" Foreground="{DynamicResource CautionBrush}" VerticalAlignment="Top" Margin="0,2,6,0" />
+              <TextBlock Text="{Binding SpanWarning}" Style="{StaticResource CaptionText}" Foreground="{DynamicResource CautionBrush}" TextWrapping="Wrap"
+                         AutomationProperties.Name="{Binding SpanWarning, StringFormat=Warning: {0}}" />
+            </DockPanel>
           </StackPanel>
           <StackPanel Grid.Column="1" VerticalAlignment="Top" Margin="16,2,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
               <Button Content="Suggested" Command="{Binding SelectSuggestedCommand}" Padding="10,3,10,4" MinHeight="28"
-                      AutomationProperties.Name="{Binding Number, StringFormat=Select suggested removals in group {0}}" />
+                      AutomationProperties.Name="{Binding Number, StringFormat=Select suggested removals in group {0}}"
+                      ToolTip="Tick every suggested removal in this group, including weaker ones" />
               <Button Content="None" Command="{Binding ClearCommand}" Padding="10,3,10,4" MinHeight="28" Margin="6,0,0,0"
                       AutomationProperties.Name="{Binding Number, StringFormat=Clear selections in group {0}}" />
             </StackPanel>
             <TextBlock Text="{Binding SelectionDetail}" Style="{StaticResource TertiaryCaptionText}" HorizontalAlignment="Right" Margin="0,6,0,0"
                        AutomationProperties.Name="{Binding SelectionDetail}" />
+            <TextBlock Text="No copy will remain" Style="{StaticResource CaptionText}" Foreground="{DynamicResource CautionBrush}" HorizontalAlignment="Right"
+                       Margin="0,2,0,0" Visibility="{Binding LeavesNoCopy, Converter={StaticResource Visible}}" />
           </StackPanel>
         </Grid>
         <Border DockPanel.Dock="Top" Style="{StaticResource Divider}" Margin="28,0,24,0" />
@@ -165,7 +242,7 @@
                   <RowDefinition Height="*" />
                   <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <!-- Role tint fading out by 55 % and a 3 px role edge -->
+                <!-- Action tint fading out by 55 % and a 3 px action edge -->
                 <Border x:Name="Tint" Background="Transparent">
                   <Border.OpacityMask>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -181,7 +258,8 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                   </Grid.ColumnDefinitions>
-                  <Border Width="160" Height="90" CornerRadius="4" Background="{DynamicResource ThumbnailBrush}" VerticalAlignment="Top" ClipToBounds="True">
+                  <Border Width="160" Height="90" CornerRadius="4" Margin="0,0,18,0" Background="{DynamicResource ThumbnailBrush}" VerticalAlignment="Top" ClipToBounds="True"
+                          Visibility="{Binding DataContext.ShowThumbnails, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Visible}}">
                     <Grid>
                       <TextBlock Style="{StaticResource IconText}" Text="&#xE714;" FontSize="22" HorizontalAlignment="Center" Foreground="{DynamicResource TextTertiaryBrush}"
                                  Visibility="{Binding HasThumbnail, Converter={StaticResource Hidden}}" />
@@ -192,16 +270,33 @@
                       </Border>
                     </Grid>
                   </Border>
-                  <StackPanel Grid.Column="1" Margin="18,0,12,0">
+                  <StackPanel Grid.Column="1" Margin="0,0,12,0">
                     <StackPanel Orientation="Horizontal">
-                      <Border Style="{StaticResource RoleBadge}" Tag="{Binding Role}">
+                      <Border Style="{StaticResource RoleBadge}" Tag="{Binding ActionKey}">
                         <StackPanel Orientation="Horizontal">
-                          <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="{Binding RoleGlyph}" Margin="0,0,4,0" Foreground="{DynamicResource OnBadgeBrush}" />
-                          <TextBlock Text="{Binding RoleText}" AutomationProperties.Name="{Binding Role, StringFormat=Suggested action: {0}}" />
+                          <TextBlock Style="{StaticResource IconText}" FontSize="10" Text="{Binding ActionGlyph}" Margin="0,0,4,0" Foreground="{DynamicResource OnBadgeBrush}" />
+                          <TextBlock Text="{Binding ActionText}" AutomationProperties.Name="{Binding ActionKey, StringFormat=Action: {0}}" />
                         </StackPanel>
                       </Border>
                       <TextBlock Text="{Binding RoleNote}" Style="{StaticResource TertiaryCaptionText}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                      <Border Style="{StaticResource ConfidenceChip}" Tag="{Binding EvidenceKey}" Margin="8,0,0,0"
+                              Visibility="{Binding HasEvidence, Converter={StaticResource Visible}}" ToolTip="{Binding EvidenceText}">
+                        <TextBlock Text="{Binding EvidenceLabel}" AutomationProperties.Name="{Binding EvidenceText, StringFormat=Evidence: {0}}" />
+                      </Border>
                     </StackPanel>
+                    <TextBlock Text="{Binding OverrideText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Visibility="{Binding IsOverride, Converter={StaticResource Visible}}"
+                               AutomationProperties.Name="{Binding OverrideText, StringFormat=Note: {0}}">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsKeeperOverride}" Value="True">
+                              <Setter Property="Foreground" Value="{DynamicResource CautionBrush}" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Text="{Binding Name}" Style="{StaticResource BodyStrongText}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding RelativePath}" AutomationProperties.Name="{Binding RelativePath, StringFormat=File: {0}}" />
                     <TextBlock Text="{Binding Folder}" Style="{StaticResource MonoCaptionText}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
@@ -233,6 +328,8 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <TextBlock Text="{Binding EvidenceText}" Style="{StaticResource TertiaryCaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" MaxWidth="460"
+                               HorizontalAlignment="Left" Visibility="{Binding HasEvidence, Converter={StaticResource Visible}}" />
                     <TextBlock Text="{Binding Note}" Style="{StaticResource TertiaryCaptionText}" Margin="0,6,0,0" TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left"
                                Visibility="{Binding HasNote, Converter={StaticResource Visible}}" />
                   </StackPanel>
@@ -248,11 +345,11 @@
                 <Border Grid.Row="1" Style="{StaticResource Divider}" />
               </Grid>
               <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding Role}" Value="Keep">
+                <DataTrigger Binding="{Binding ActionKey}" Value="Keep">
                   <Setter TargetName="Edge" Property="Background" Value="{DynamicResource SuccessBrush}" />
                   <Setter TargetName="Tint" Property="Background" Value="{DynamicResource KeepRowTintBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Role}" Value="Remove">
+                <DataTrigger Binding="{Binding ActionKey}" Value="Remove">
                   <Setter TargetName="Edge" Property="Background" Value="{DynamicResource CriticalBrush}" />
                   <Setter TargetName="Tint" Property="Background" Value="{DynamicResource RemoveRowTintBrush}" />
                 </DataTrigger>
@@ -275,7 +372,16 @@
         </Grid.ColumnDefinitions>
         <StackPanel VerticalAlignment="Center">
           <TextBlock Text="{Binding SelectionTotal}" Style="{StaticResource SubtitleText}" FontSize="18" AutomationProperties.Name="{Binding SelectionAutomationName}" />
-          <TextBlock Text="{Binding SelectionDetail}" Style="{StaticResource CaptionText}" />
+          <TextBlock Text="{Binding SelectionDetail}" Style="{StaticResource CaptionText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectionDetail}"
+                     AutomationProperties.Name="{Binding SelectionDetail}" />
+          <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+            <StackPanel Orientation="Horizontal" Visibility="{Binding HasSelectionWarning, Converter={StaticResource Visible}}" Margin="0,0,12,0">
+              <TextBlock Style="{StaticResource IconText}" Text="&#xE7BA;" FontSize="12" Foreground="{DynamicResource CautionBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+              <TextBlock Text="{Binding SelectionWarning}" Style="{StaticResource CaptionText}" Foreground="{DynamicResource CautionBrush}"
+                         AutomationProperties.Name="{Binding SelectionWarning, StringFormat=Warning: {0}}" />
+            </StackPanel>
+            <TextBlock Text="{Binding SpaceNote}" Style="{StaticResource TertiaryCaptionText}" VerticalAlignment="Center" />
+          </StackPanel>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock Text="Removal method" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" Margin="0,0,10,0" />
@@ -284,6 +390,11 @@
             <ComboBoxItem Content="Recovery (undoable)" AutomationProperties.Name="Recovery" />
             <ComboBoxItem Content="Permanent delete" AutomationProperties.Name="Permanent" />
           </ComboBox>
+          <Button Content="{Binding RetryChecksText}" Margin="8,0,0,0" Command="{Binding RetryChecksCommand}" AutomationProperties.Name="Retry checks"
+                  ToolTip="Read metadata again and repeat content checks that failed, without a new scan"
+                  Visibility="{Binding HasRetryableChecks, Converter={StaticResource Visible}}" />
+          <Button Content="Cancel checks" Margin="8,0,0,0" Command="{Binding CancelChecksCommand}" AutomationProperties.Name="Cancel checks"
+                  Visibility="{Binding IsCheckingAgain, Converter={StaticResource Visible}}" />
           <Button Content="Export dry run…" Margin="8,0,0,0" Command="{Binding ExportCommand}" AutomationProperties.Name="Export dry run"
                   Visibility="{Binding IsExporting, Converter={StaticResource Hidden}}" />
           <Button Content="Cancel export" Margin="8,0,0,0" Command="{Binding CancelExportCommand}" AutomationProperties.Name="Cancel export"

@@ -10,7 +10,7 @@ internal static class VolumeRegressionTests
 
     internal static async Task RecoveryRoundTripOnTestVolumes()
     {
-        if (Volumes.Count == 0) { Console.WriteLine("SKIP recovery on extra volumes: DVC_TEST_VOLUMES is not set"); return; }
+        if (Volumes.Count == 0) throw new TestSkipped("DVC_TEST_VOLUMES is not set");
         foreach (var volume in Volumes)
         {
             var fileSystem = new DriveInfo(volume).DriveFormat;
@@ -63,7 +63,7 @@ internal static class VolumeRegressionTests
     internal static async Task RealProbeSeeksLargeFilesWithoutCopying()
     {
         var ffprobe = Environment.GetEnvironmentVariable("DVC_TEST_FFPROBE");
-        if (string.IsNullOrWhiteSpace(ffprobe)) { Console.WriteLine("SKIP real ffprobe: DVC_TEST_FFPROBE is not set"); return; }
+        if (string.IsNullOrWhiteSpace(ffprobe)) throw new TestSkipped("DVC_TEST_FFPROBE is not set");
         var fixture = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "DuplicateVideoCleaner.UiTests", "Fixtures", "one-second.mp4");
         var bytes = File.ReadAllBytes(fixture);
         var mdat = System.Text.Encoding.ASCII.GetString(bytes).IndexOf("mdat", StringComparison.Ordinal) - 4;

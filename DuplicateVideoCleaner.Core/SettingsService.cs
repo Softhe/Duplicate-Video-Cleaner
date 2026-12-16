@@ -16,6 +16,11 @@ internal sealed record AppSettings
     public KeepMode KeepMode { get; init; } = KeepMode.Oldest;
     public bool IncludeSubfolders { get; init; }
     public bool ProtectUndatedClips { get; init; }
+    // Strict windows and conservative selection are the defaults, also for settings files
+    // written by 1.2.0 and earlier (which grouped by neighbour and ticked every suggestion).
+    public GroupingMode Grouping { get; init; } = GroupingMode.Strict;
+    public AutoSelection AutoSelection { get; init; } = AutoSelection.Conservative;
+    public bool VerifyContent { get; init; }
     public bool PermanentDeletion { get; init; }
     public int WindowX { get; init; } = -1;
     public int WindowY { get; init; } = -1;
@@ -97,6 +102,8 @@ internal sealed class SettingsService
         LastFolder = settings.LastFolder ?? string.Empty,
         ThresholdSeconds = Math.Clamp(settings.ThresholdSeconds, 1, 86400),
         KeepMode = Enum.IsDefined(settings.KeepMode) ? settings.KeepMode : KeepMode.Oldest,
+        Grouping = Enum.IsDefined(settings.Grouping) ? settings.Grouping : GroupingMode.Strict,
+        AutoSelection = Enum.IsDefined(settings.AutoSelection) ? settings.AutoSelection : AutoSelection.Conservative,
         WindowWidth = Math.Clamp(settings.WindowWidth, 920, 7680),
         WindowHeight = Math.Clamp(settings.WindowHeight, 600, 4320),
         Theme = Enum.IsDefined(settings.Theme) ? settings.Theme : ThemePreference.Dark,

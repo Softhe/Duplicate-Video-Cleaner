@@ -16,7 +16,7 @@ internal static class ThumbnailTests
         ("thumbnail cache round trip, invalidation and trimming", CacheRoundTrip),
     ];
 
-    private static string Fixture => Path.Combine(AppContext.BaseDirectory, "DuplicateVideoCleaner.Tests.exe");
+    private static string Fixture => MetadataRegressionTests.SandboxFixture;
 
     private static async Task ExtractsExactFrame() => await WithFilesAsync(async (root, file) =>
     {
