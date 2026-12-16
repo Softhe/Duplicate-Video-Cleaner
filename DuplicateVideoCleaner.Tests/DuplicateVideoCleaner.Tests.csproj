@@ -8,4 +8,11 @@
   <ItemGroup>
     <ProjectReference Include="..\DuplicateVideoCleaner.Core\DuplicateVideoCleaner.Core.csproj" />
   </ItemGroup>
+  <!-- The self-contained sandbox fixture (stand-in for ffprobe and ffmpeg), published beside
+       the test output so sandboxed tests never depend on how .NET is installed. -->
+  <Target Name="PublishSandboxFixture" AfterTargets="Build">
+    <MSBuild Projects="..\DuplicateVideoCleaner.SandboxFixture\DuplicateVideoCleaner.SandboxFixture.csproj" Targets="Restore" Properties="Configuration=$(Configuration);_FixtureRestore=true" />
+    <MSBuild Projects="..\DuplicateVideoCleaner.SandboxFixture\DuplicateVideoCleaner.SandboxFixture.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))sandbox-fixture\" />
+  </Target>
 </Project>

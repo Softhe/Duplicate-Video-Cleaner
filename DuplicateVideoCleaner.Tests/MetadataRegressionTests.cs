@@ -177,7 +177,7 @@ internal static class MetadataRegressionTests
     private static async Task VerifyAbandonedCleanup(string executable, string root)
     {
         var receipt = Path.Combine(root, "abandoned-root.txt");
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "DuplicateVideoCleaner.Tests.exe")) { UseShellExecute = false, CreateNoWindow = true };
         start.ArgumentList.Add("--abandon-sandbox"); start.ArgumentList.Add(executable); start.ArgumentList.Add(receipt);
         using var crashed = Process.Start(start)!;
         await crashed.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
@@ -233,6 +233,71 @@ internal static class MetadataRegressionTests
         if (Directory.Exists(abandoned)) throw new Exception("Cleanup did not remove precisely owned crashed staging.");
     }
 
+    // The self-contained stand-in for ffprobe and ffmpeg (DuplicateVideoCleaner.SandboxFixture),
+    // published beside this runner by the build.
+    internal static string SandboxFixture => Path.Combine(AppContext.BaseDirectory, "sandbox-fixture", "DuplicateVideoCleaner.SandboxFixture.exe");
+
+    // Timeout and cancellation checks prove nothing if the fixture cannot start in the sandbox at
+    // all, so that is reported as its own precondition failure first.
+    internal static async Task RequireFixtureStarts(string executable, string root)
+    {
+        if (!File.Exists(executable)) throw new Exception($"Test precondition: the sandbox fixture was not built: {executable}");
+        var input = Path.Combine(root, "ready-input.txt");
+        File.WriteAllText(input, "ready");
+        string output, error;
+        try
+        {
+            using var sandbox = new WindowsProbeSandbox(executable);
+            using var source = WindowsProbeSandbox.OpenReadOnlyMedia(input);
+            using var isolated = sandbox.Start(["--ready"], source.SafeFileHandle);
+            var read = isolated.StandardOutput.ReadToEndAsync();
+            var readError = isolated.StandardError.ReadToEndAsync();
+            await isolated.Process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            output = await read; error = await readError;
+            if (isolated.Process.ExitCode == 0 && output.Trim() == "ready") return;
+            error = $"exit {isolated.Process.ExitCode}; {error.Trim()}";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { output = string.Empty; error = ex.Message; }
+        throw new Exception($"Test precondition: the sandbox fixture could not start in the AppContainer ({error}). Timeout and cancellation results would be meaningless.");
+    }
+
+    // A file another program holds exclusively fails as transient: it is retried once after a
+    // short delay, recovers if the lock is gone by then, and a failure is never cached.
+    internal static async Task MetadataRetry()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "dvc-retry-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            await RequireFixtureStarts(SandboxFixture, root);
+            var path = Path.Combine(root, "locked.mp4");
+            File.WriteAllText(path, "fixture");
+            VideoCandidate snapshot;
+            using (var source = WindowsProbeSandbox.OpenReadOnlyMedia(path)) snapshot = FileSnapshot.CaptureReadHandle(source.SafeFileHandle, path);
+            var probe = new MetadataProbe(SandboxFixture, retryDelay: TimeSpan.FromMilliseconds(100));
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var failed = (await probe.ProbeManyAsync([snapshot]))[path];
+                if (failed.Status != MetadataProbeStatus.Failed || failed.Error?.Contains("after a retry") != true)
+                    throw new Exception("A locked file was not retried once: " + failed.Status + " " + failed.Error);
+                if (probe.LastBatchMetrics is not { Retried: 1, Recovered: 0 }) throw new Exception("Retry metrics were not recorded: " + probe.LastBatchMetrics);
+            }
+            var after = (await probe.ProbeManyAsync([snapshot]))[path];
+            if (after.Status != MetadataProbeStatus.Available) throw new Exception("A failed metadata read was cached: " + after.Error);
+            if (probe.LastBatchMetrics is not { CacheHits: 0, Parsed: 1 }) throw new Exception("The failed read was served from the cache.");
+
+            var slow = new MetadataProbe(SandboxFixture, retryDelay: TimeSpan.FromSeconds(1));
+            var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            // The lock goes away once the first attempt has failed and the retry is waiting.
+            var progress = new InlineProgress(value => { if (value.Phase == "Retrying metadata") held.Dispose(); });
+            MediaMetadata recovered;
+            try { recovered = (await slow.ProbeManyAsync([snapshot], CancellationToken.None, progress))[path]; }
+            finally { held.Dispose(); }
+            if (recovered.Status != MetadataProbeStatus.Available) throw new Exception("A transient lock was not recovered on retry: " + recovered.Error);
+            if (slow.LastBatchMetrics is not { Retried: 1, Recovered: 1 }) throw new Exception("Recovery was not counted: " + slow.LastBatchMetrics);
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
     internal static async Task ProcessesAndCancellation()
     {
         var root = Path.Combine(Path.GetTempPath(), "dvc-probe-" + Guid.NewGuid());
@@ -245,7 +310,8 @@ internal static class MetadataRegressionTests
                 try { await new MetadataProbe("missing.exe").ProbeAsync("missing.mp4", canceled.Token); throw new Exception("Unavailable probe ignored cancellation."); }
                 catch (OperationCanceledException) { }
             }
-            var executable = Path.Combine(AppContext.BaseDirectory, "DuplicateVideoCleaner.Tests.exe");
+            var executable = SandboxFixture;
+            await RequireFixtureStarts(executable, root);
             await VerifyIsolation(executable, root);
             await VerifyBatchSetupFailure(executable, root);
             var success = Path.Combine(root, "success.mp4");

@@ -33,11 +33,12 @@ internal static class WpfTestHost
     }
 
     // A temporary folder with two neighbouring recordings, its own settings file and a metadata parser:
-    // the isolated fixture parser (DuplicateVideoCleaner.Tests.exe), real ffprobe when requested and
+    // the isolated fixture parser (DuplicateVideoCleaner.SandboxFixture.exe), real ffprobe when requested and
     // configured, or none.
     internal static void RunWithWorkspace(Func<MainViewModel, string, Task> test, bool useProbeFixture = false,
         bool useRealMediaIfProvided = false, Action<AppSettings>? settingsWriter = null,
-        Func<string, Action<string>, CancellationToken, bool, IReadOnlyList<RecoveryEntry>>? recoveryList = null)
+        Func<string, Action<string>, CancellationToken, bool, IReadOnlyList<RecoveryEntry>>? recoveryList = null,
+        AutoSelection policy = AutoSelection.TimestampBased)
     {
         var root = Path.Combine(Path.GetTempPath(), "dvc-ui-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -61,14 +62,28 @@ internal static class WpfTestHost
                 var settings = new SettingsService(Path.Combine(root, "settings.json"));
                 var main = new MainViewModel(settings, settingsWriter, new MetadataProbe(probe), recoveryList: recoveryList);
                 main.Scan.Folder = root;
+                // Most fixtures have no metadata, so they tick by timestamp unless a test asks otherwise.
+                main.Scan.AutoSelection = policy;
                 await test(main, root);
             });
         }
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 
-    internal static string ProbeFixture => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..",
-        "DuplicateVideoCleaner.Tests", "bin", "Release", "net10.0-windows", "DuplicateVideoCleaner.Tests.exe"));
+    internal static string ProbeFixture => BuildOutput("DuplicateVideoCleaner.Tests", Path.Combine("sandbox-fixture", "DuplicateVideoCleaner.SandboxFixture.exe"));
+
+    // A sibling project's output for the configuration and framework these tests were built with
+    // (…\DuplicateVideoCleaner.UiTests\bin\<Configuration>\<TargetFramework>\), so a Debug run never
+    // launches stale Release binaries or fails because none exist.
+    internal static string BuildOutput(string project, string file)
+    {
+        var output = new DirectoryInfo(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+        var framework = output.Name;
+        var configuration = output.Parent?.Name ?? throw new InvalidOperationException($"Unexpected test output folder: {output.FullName}");
+        var path = Path.GetFullPath(Path.Combine(output.FullName, "..", "..", "..", "..", project, "bin", configuration, framework, file));
+        if (!File.Exists(path)) throw new AssertFailedException($"{file} was not built for {configuration}/{framework}: {path}. Build the solution in the same configuration first.");
+        return path;
+    }
 
     internal static async Task WaitUntil(Func<bool> condition, string message, int seconds = 10)
     {

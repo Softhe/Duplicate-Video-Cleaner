@@ -16,7 +16,10 @@ internal sealed class ScanViewModel : ObservableObject, IScanProgress
     private string _folder;
     private int _threshold;
     private string _thresholdText;
-    private bool _keepNewest;
+    private KeepMode _keepMode;
+    private GroupingMode _grouping;
+    private AutoSelection _autoSelection;
+    private bool _verifyContent;
     private bool _includeSubfolders;
     private bool _protectUndated;
     private string _status = ReadyStatus;
@@ -33,7 +36,10 @@ internal sealed class ScanViewModel : ObservableObject, IScanProgress
         _folder = settings.LastFolder;
         _threshold = Math.Clamp(settings.ThresholdSeconds, MinThreshold, MaxThreshold);
         _thresholdText = _threshold.ToString(CultureInfo.CurrentCulture);
-        _keepNewest = settings.KeepMode == KeepMode.Newest;
+        _keepMode = settings.KeepMode;
+        _grouping = settings.Grouping;
+        _autoSelection = settings.AutoSelection;
+        _verifyContent = settings.VerifyContent;
         _includeSubfolders = settings.IncludeSubfolders;
         _protectUndated = settings.ProtectUndatedClips;
         RecentFolders = new ObservableCollection<string>(settings.RecentFolders);
@@ -88,16 +94,40 @@ internal sealed class ScanViewModel : ObservableObject, IScanProgress
 
     internal void CommitThresholdText() => ThresholdSeconds = _threshold;
 
-    public bool KeepNewest
+    // Bound to the keep segment through EnumIs; KeepNewest and KeepOldest remain for callers.
+    public KeepMode KeepMode
     {
-        get => _keepNewest;
-        set { if (Set(ref _keepNewest, value)) Raise(nameof(KeepOldest)); }
+        get => _keepMode;
+        set { if (Set(ref _keepMode, value)) Raise(nameof(KeepNewest), nameof(KeepOldest), nameof(KeepModeHint)); }
     }
-    public bool KeepOldest
+    public bool KeepNewest { get => KeepMode == KeepMode.Newest; set => KeepMode = value ? KeepMode.Newest : KeepMode.Oldest; }
+    public bool KeepOldest { get => KeepMode == KeepMode.Oldest; set => KeepMode = value ? KeepMode.Oldest : KeepMode.Newest; }
+    public string KeepModeHint => KeepMode == KeepMode.BestQuality
+        ? "Highest resolution, then longest, then largest. Needs ffprobe; otherwise the oldest is kept"
+        : "The suggested keeper in each group";
+
+    public GroupingMode Grouping
     {
-        get => !_keepNewest;
-        set => KeepNewest = !value;
+        get => _grouping;
+        set { if (Set(ref _grouping, value)) Raise(nameof(GroupingHint)); }
     }
+    public string GroupingHint => Grouping == GroupingMode.Chained
+        ? "Each recording joins its neighbour, so long chains form one group that can span far more than the window"
+        : "Every recording in a group starts within the window of the group's first recording";
+
+    public AutoSelection AutoSelection
+    {
+        get => _autoSelection;
+        set { if (Set(ref _autoSelection, value)) Raise(nameof(AutoSelectionHint)); }
+    }
+    public string AutoSelectionHint => AutoSelection switch
+    {
+        AutoSelection.TimestampBased => "Ticks every suggestion, even when metadata differs or is missing. Review every group before removing",
+        AutoSelection.Balanced => "Ticks identical files and files where two of duration, resolution and size match",
+        _ => "Ticks only identical files and files whose duration, resolution and exact size match. Other suggestions stay visible but unticked"
+    };
+
+    public bool VerifyContent { get => _verifyContent; set => Set(ref _verifyContent, value); }
     public bool IncludeSubfolders { get => _includeSubfolders; set => Set(ref _includeSubfolders, value); }
     public bool ProtectUndated { get => _protectUndated; set => Set(ref _protectUndated, value); }
 
@@ -165,7 +195,8 @@ internal sealed class ScanViewModel : ObservableObject, IScanProgress
         ProgressIndeterminate = true;
         try
         {
-            var context = new ScanContext(Path.GetFullPath(root), ThresholdSeconds, KeepNewest ? KeepMode.Newest : KeepMode.Oldest, IncludeSubfolders, ProtectUndated);
+            var context = new ScanContext(Path.GetFullPath(root), ThresholdSeconds, KeepMode, IncludeSubfolders, ProtectUndated,
+                Grouping, AutoSelection, VerifyContent);
             workspace.Begin(context);
             var outcome = await _workflow.RunAsync(context, this, cancellation.Token, diagnosticWriter);
             workspace.Load(outcome);

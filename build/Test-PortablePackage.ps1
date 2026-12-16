@@ -45,20 +45,26 @@ try {
     if ($RunUiTests) {
         $priorApp = $env:DVC_TEST_APP_PATH
         $priorEvidence = $env:DVC_TEST_VIDEO_EVIDENCE
+        $priorSafety = $env:DVC_TEST_SAFETY_EVIDENCE
         try {
             $env:DVC_TEST_APP_PATH = Join-Path $payload 'DuplicateVideoCleaner.exe'
             $env:DVC_TEST_VIDEO_EVIDENCE = Join-Path $sandbox 'sandboxed-video.json'
+            $env:DVC_TEST_SAFETY_EVIDENCE = Join-Path $sandbox 'review-safety.json'
+            # A failing UI test leaves a screenshot and its visible state here, kept with the evidence.
+            $env:DVC_TEST_FAILURE_EVIDENCE = $sandbox
             dotnet test (Join-Path $PSScriptRoot '../DuplicateVideoCleaner.UiTests') -c Release --filter 'FullyQualifiedName~InstalledVideoWorkflowTests' --logger "trx;LogFileName=$(Join-Path $sandbox 'portable-video.trx')"
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $env:DVC_TEST_VIDEO_EVIDENCE)) { throw 'Portable sandboxed video acceptance failed or did not execute.' }
             $video = Get-Content -LiteralPath $env:DVC_TEST_VIDEO_EVIDENCE -Raw | ConvertFrom-Json
             if ($video.status -ne 'passed' -or $video.executable -ne $env:DVC_TEST_APP_PATH) { throw 'Portable video evidence does not match the extracted app.' }
-        } finally { $env:DVC_TEST_APP_PATH = $priorApp; $env:DVC_TEST_VIDEO_EVIDENCE = $priorEvidence }
+            $safety = if (Test-Path -LiteralPath $env:DVC_TEST_SAFETY_EVIDENCE) { Get-Content -LiteralPath $env:DVC_TEST_SAFETY_EVIDENCE -Raw | ConvertFrom-Json }
+            if ($safety.status -ne 'passed' -or $safety.executable -ne $env:DVC_TEST_APP_PATH -or @($safety.policies).Count -ne 3) { throw 'Portable review-safety evidence is missing or does not match the extracted app.' }
+        } finally { $env:DVC_TEST_APP_PATH = $priorApp; $env:DVC_TEST_VIDEO_EVIDENCE = $priorEvidence; $env:DVC_TEST_SAFETY_EVIDENCE = $priorSafety; $env:DVC_TEST_FAILURE_EVIDENCE = $null }
     }
     $record = [ordered]@{
         status = 'passed'; checkedAtUtc = [DateTime]::UtcNow.ToString('o')
         archivePath = $archive; archiveSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
         payloadHashes = 'passed'; bundledScreenshots = 'passed'; ffprobeLaunch = 'passed'; isolatedAppLaunch = 'passed'
-        sandboxedVideo = $(if ($RunUiTests) { 'passed' } else { 'not-exercised' }); virtualMachine = [bool]$isVirtual
+        sandboxedVideo = $(if ($RunUiTests) { 'passed' } else { 'not-exercised' }); reviewSafety = $(if ($RunUiTests) { 'passed' } else { 'not-exercised' }); virtualMachine = [bool]$isVirtual
     }
     $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $sandbox 'acceptance.json')
     if ($EvidencePath) { $record | ConvertTo-Json | Set-Content -LiteralPath $EvidencePath }
@@ -71,7 +77,7 @@ try {
     if ($EvidencePath -and (Test-Path -LiteralPath $sandbox)) {
         $evidenceDirectory = Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($EvidencePath))) 'acceptance-evidence/portable'
         [IO.Directory]::CreateDirectory($evidenceDirectory) | Out-Null
-        Get-ChildItem -LiteralPath $sandbox -File | Where-Object Extension -in '.log','.trx','.json' | Copy-Item -Destination $evidenceDirectory
+        Get-ChildItem -LiteralPath $sandbox -File | Where-Object Extension -in '.log','.trx','.json','.png' | Copy-Item -Destination $evidenceDirectory
     }
     Write-Host "Portable acceptance evidence: $sandbox"
 }

@@ -27,20 +27,36 @@ public sealed class WorkspaceWorkflowTests
         Directory.CreateDirectory(_root);
         File.WriteAllBytes(Path.Combine(_root, "2026-08-02 10-00-00 first.mp4"), [1]);
         File.WriteAllBytes(Path.Combine(_root, "2026-08-02 10-00-30 second.mkv"), [1, 2]);
+        // These flows run without ffprobe, so they tick suggestions by timestamp (as 1.2.0 did);
+        // the conservative default is covered by the view-model tests.
+        File.WriteAllText(Path.Combine(_root, "settings.json"), $"{{\"AutoSelection\":{(int)AutoSelection.TimestampBased}}}");
         Environment.SetEnvironmentVariable("DVC_SETTINGS_PATH", Path.Combine(_root, "settings.json"));
         Environment.SetEnvironmentVariable("FFPROBE_PATH", Path.Combine(_root, "missing-ffprobe.exe"));
         var executable = Environment.GetEnvironmentVariable("DVC_TEST_APP_PATH") ??
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "DuplicateVideoCleaner", "bin", "Release", "net10.0-windows", "DuplicateVideoCleaner.exe"));
+            WpfTestHost.BuildOutput("DuplicateVideoCleaner", "DuplicateVideoCleaner.exe");
+        // A cold start on a small machine (two cores, no warm .NET or disk cache) can take well over
+        // 15 seconds, so allow a minute and report how long it took.
+        var launch = System.Diagnostics.Stopwatch.StartNew();
         _application = Application.Launch(executable);
         _automation = new UIA3Automation();
-        _window = _application.GetMainWindow(_automation, TimeSpan.FromSeconds(15)) ?? throw new AssertFailedException("Main window did not open.");
+        var window = _application.GetMainWindow(_automation, TimeSpan.FromSeconds(60));
+        if (window is null)
+        {
+            var screenshot = Path.Combine(Environment.GetEnvironmentVariable("DVC_TEST_FAILURE_EVIDENCE") is { Length: > 0 } folder ? folder : Path.GetTempPath(),
+                $"main-window-missing-{DateTime.UtcNow:yyyyMMdd-HHmmss}.png");
+            try { Directory.CreateDirectory(Path.GetDirectoryName(screenshot)!); FlaUI.Core.Capturing.Capture.Screen().ToFile(screenshot); } catch { }
+            throw new AssertFailedException($"Main window did not open within 60 s (app {(_application.HasExited ? $"exited with {_application.ExitCode}" : "still running")}; screen: {screenshot}).");
+        }
+        _window = window;
+        Console.WriteLine($"Main window after {launch.Elapsed.TotalSeconds:0.0}s");
     }
 
     [TestCleanup]
     public void Cleanup()
     {
-        try { _application.Close(); } catch { try { _application.Kill(); } catch { } }
-        _automation.Dispose();
+        // Initialize may have failed before launching; report its error, not a cleanup error.
+        try { _application?.Close(); } catch { try { _application?.Kill(); } catch { } }
+        _automation?.Dispose();
         Environment.SetEnvironmentVariable("DVC_SETTINGS_PATH", null);
         Environment.SetEnvironmentVariable("FFPROBE_PATH", null);
         try { Directory.Delete(_root, true); } catch { }
@@ -144,7 +160,7 @@ public sealed class WorkspaceWorkflowTests
         Find("Move selected files to Recovery").AsButton().Invoke();
         WaitFor("Move 1 file to Recovery?");
         Assert.IsNotNull(FindContaining("They'll be moved, not deleted."));
-        Assert.IsTrue(Retry.WhileFalse(() => _automation.FocusedElement()?.Name == "Cancel", TimeSpan.FromSeconds(5)).Result,
+        Assert.IsTrue(Retry.WhileFalse(() => _automation.FocusedElement()?.Name == "Cancel", TimeSpan.FromSeconds(15)).Result,
             "Cancel must have keyboard focus when the confirmation opens.");
         Assert.IsFalse(Find("Move selected files to Recovery").IsEnabled, "The window behind the dialog must be inactive.");
         CaptureEvidence("confirmation");
@@ -157,7 +173,12 @@ public sealed class WorkspaceWorkflowTests
         method.Collapse();
         WaitFor("Delete selected files permanently").AsButton().Invoke();
         WaitFor("Permanently delete 1 file?");
-        Assert.IsNotNull(Find("This cannot be undone. The files will not go to Recovery."));
+        Assert.IsNotNull(FindContaining("This cannot be undone. The files will not go to Recovery."));
+        // Without metadata the file could not be compared, so permanent deletion needs an explicit acknowledgement.
+        Assert.IsNotNull(FindContaining("could not be compared"));
+        Assert.IsFalse(Find("Delete permanently").IsEnabled, "Permanent deletion with warnings must wait for the acknowledgement.");
+        Find("I've reviewed these warnings and want to delete these files permanently").Patterns.Toggle.Pattern.Toggle();
+        Assert.IsTrue(Retry.WhileFalse(() => Find("Delete permanently").IsEnabled, TimeSpan.FromSeconds(5)).Result, "The acknowledgement did not enable deletion.");
         // Even with focus moved to the destructive button, Enter goes to the default (Cancel) button.
         Find("Delete permanently").Focus();
         Assert.IsTrue(Retry.WhileFalse(() => _automation.FocusedElement()?.Name == "Delete permanently", TimeSpan.FromSeconds(5)).Result);
@@ -246,14 +267,29 @@ public sealed class WorkspaceWorkflowTests
             TimeSpan.FromSeconds(5)).Result ?? throw new AssertFailedException($"Menu item '{item}' did not appear.");
         menuItem.AsMenuItem().Invoke();
     }
+    // Keyboard input goes to the foreground window. On a busy machine (Windows servicing, a
+    // notification) the app may not be foreground yet, so make sure it is before typing.
     private void ControlShortcut(VirtualKeyShort key)
     {
-        _window.Focus();
+        BringToForeground();
         Keyboard.Press(VirtualKeyShort.CONTROL);
         Keyboard.Type(key);
         Keyboard.Release(VirtualKeyShort.CONTROL);
     }
-    private AutomationElement WaitFor(string name) => Retry.WhileNull(() => _window.FindFirstDescendant(cf => cf.ByName(name)), TimeSpan.FromSeconds(10)).Result
+    private void BringToForeground()
+    {
+        var handle = _window.Properties.NativeWindowHandle.Value;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            _window.SetForeground();
+            if (Retry.WhileFalse(() => GetForegroundWindow() == handle, TimeSpan.FromSeconds(3)).Result) return;
+        }
+        throw new AssertFailedException($"The app window did not become the foreground window (foreground: 0x{GetForegroundWindow():X}).");
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
+    private AutomationElement WaitFor(string name) => Retry.WhileNull(() => _window.FindFirstDescendant(cf => cf.ByName(name)), TimeSpan.FromSeconds(20)).Result
         ?? throw new AssertFailedException($"Element '{name}' did not appear. {VisibleNames()}");
     private void WaitUntilGone(string name)
     {

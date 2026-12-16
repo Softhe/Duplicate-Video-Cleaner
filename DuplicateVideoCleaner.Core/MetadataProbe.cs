@@ -16,11 +16,20 @@ internal sealed class MetadataProbe
     // Entries are a few hundred bytes; this covers repeated scans of large libraries.
     private readonly BoundedMetadataCache _cache = new(65536);
 
-    internal MetadataProbe(string? ffprobePath = null, TimeSpan? timeout = null)
+    internal MetadataProbe(string? ffprobePath = null, TimeSpan? timeout = null, TimeSpan? retryDelay = null)
     {
         _ffprobePath = ffprobePath ?? ResolveFfprobePath();
         _timeout = timeout ?? TimeSpan.FromSeconds(15);
+        _retryDelay = retryDelay ?? TimeSpan.FromSeconds(1);
     }
+
+    private readonly TimeSpan _retryDelay;
+
+    // Transient failures (timeouts, sharing violations, a parser that could not start) are
+    // probed once more after the batch, one at a time with twice the deadline, so a busy
+    // machine gets a second chance without many parsers competing. The budget keeps a library
+    // of broken or unreachable files from doubling the scan time.
+    internal static int RetryBudget(int files) => Math.Clamp(files / 10, 8, 64);
 
     internal bool IsAvailable => !string.IsNullOrWhiteSpace(_ffprobePath) && File.Exists(_ffprobePath);
 
@@ -45,6 +54,10 @@ internal sealed class MetadataProbe
                     if (_cache.TryGetValue(SnapshotCacheKey(file), out var cached)) { results[file.FullPath] = cached; hits++; }
                     else pending.Add(file);
                 }
+                catch (FileChangedException ex) { results[file.FullPath] = new(null, null, null, MetadataProbeStatus.Failed, ex.Message); }
+                // A file another program holds for now goes on to the probe pass, which gets the
+                // same transient failure and retries it once.
+                catch (Exception ex) when (IsSharingViolation(ex)) { pending.Add(file); }
                 catch (Exception ex) { results[file.FullPath] = new(null, null, null, MetadataProbeStatus.Failed, ex.Message); }
             }
         }, cancellationToken);
@@ -97,10 +110,36 @@ internal sealed class MetadataProbe
                 progress?.Report(new("Reading metadata", file.FullPath, done, candidates.Length, clock.Elapsed));
             });
         }
+        catch { await Task.Run(sandbox.Dispose); throw; }
+        var retried = 0;
+        var recovered = 0;
+        try
+        {
+            var retry = pending.Where(file => results[file.FullPath].Transient).Take(RetryBudget(pending.Count)).ToArray();
+            if (retry.Length > 0)
+            {
+                progress?.Report(new("Retrying metadata", null, completed, candidates.Length, clock.Elapsed));
+                await Task.Delay(_retryDelay, cancellationToken);
+                foreach (var file in retry)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    retried++;
+                    var second = await ProbeCoreAsync(file.FullPath, sandbox, cancellationToken, file, parser =>
+                    {
+                        Interlocked.Add(ref parsingTicks, parser.Ticks);
+                        Interlocked.Increment(ref parsed);
+                    }, _timeout * 2);
+                    if (second.Status == MetadataProbeStatus.Available) recovered++;
+                    // The second result stands either way and is not retried again.
+                    results[file.FullPath] = second.Status == MetadataProbeStatus.Available ? second with { Transient = false } :
+                        second with { Transient = false, Error = $"{second.Error} (after a retry)" };
+                }
+            }
+        }
         finally { await Task.Run(sandbox.Dispose); }
         if (sandbox.CleanupWarnings.Count > 0)
             foreach (var path in results.Keys) results[path] = WithCleanupWarnings(results[path], sandbox.CleanupWarnings);
-        LastBatchMetrics = new(candidates.Length, hits, parsed, setup, TimeSpan.FromTicks(parsingTicks), clock.Elapsed);
+        LastBatchMetrics = new(candidates.Length, hits, parsed, setup, TimeSpan.FromTicks(parsingTicks), clock.Elapsed, retried, recovered);
         progress?.Report(new("Complete", null, completed, candidates.Length, clock.Elapsed));
         return results;
     }
@@ -127,7 +166,7 @@ internal sealed class MetadataProbe
             Error = string.Join("; ", new[] { result.Error }.Where(error => !string.IsNullOrWhiteSpace(error)).Concat(warnings))
         };
 
-    private async Task<MediaMetadata> ProbeCoreAsync(string path, WindowsProbeSandbox sandbox, CancellationToken cancellationToken, VideoCandidate? scanSnapshot = null, Action<TimeSpan>? measured = null)
+    private async Task<MediaMetadata> ProbeCoreAsync(string path, WindowsProbeSandbox sandbox, CancellationToken cancellationToken, VideoCandidate? scanSnapshot = null, Action<TimeSpan>? measured = null, TimeSpan? deadline = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsAvailable) return new MediaMetadata(null, null, null, MetadataProbeStatus.Unavailable, "ffprobe was not found");
@@ -144,10 +183,15 @@ internal sealed class MetadataProbe
             FileSnapshot.ValidateReadHandle(source.SafeFileHandle, expected);
             key = SnapshotCacheKey(expected);
         }
-        catch (Exception ex)
+        catch (FileChangedException ex)
         {
             source?.Dispose();
             return new MediaMetadata(null, null, null, MetadataProbeStatus.Failed, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            source?.Dispose();
+            return new MediaMetadata(null, null, null, MetadataProbeStatus.Failed, ex.Message, Transient: IsSharingViolation(ex));
         }
         using var input = source;
         if (_cache.TryGetValue(key, out var cached)) return cached;
@@ -162,7 +206,7 @@ internal sealed class MetadataProbe
                 input.SafeFileHandle);
             process = isolated.Process;
             ActiveProcesses[path] = process.Id;
-            timeout.CancelAfter(_timeout);
+            timeout.CancelAfter(deadline ?? _timeout);
             var outputTask = ReadBoundedAsync(isolated.StandardOutput, 1024 * 1024, timeout);
             var errorTask = ReadBoundedAsync(isolated.StandardError, 64 * 1024, timeout);
             await Task.WhenAll(process.WaitForExitAsync(timeout.Token), outputTask, errorTask);
@@ -172,20 +216,29 @@ internal sealed class MetadataProbe
             parsingClock.Stop();
             isolated.Dispose();
             isolated = null;
-            _cache.Add(key, result);
+            // Only successful results are cached: a failure says nothing lasting about an
+            // unchanged file, and the next scan should try again.
+            if (result.Status == MetadataProbeStatus.Available) _cache.Add(key, result);
             return result;
         }
         catch (OperationCanceledException)
         {
             if (process is not null) await StopProcessAsync(process);
             cancellationToken.ThrowIfCancellationRequested();
-            return new MediaMetadata(null, null, null, MetadataProbeStatus.TimedOut, "ffprobe timed out");
+            return new MediaMetadata(null, null, null, MetadataProbeStatus.TimedOut, "ffprobe timed out", Transient: true);
+        }
+        catch (InvalidDataException ex)
+        {
+            timeout.Cancel();
+            if (process is not null) await StopProcessAsync(process);
+            return new MediaMetadata(null, null, null, MetadataProbeStatus.Failed, ex.Message);
         }
         catch (Exception ex)
         {
             timeout.Cancel();
             if (process is not null) await StopProcessAsync(process);
-            return new MediaMetadata(null, null, null, MetadataProbeStatus.Failed, ex.Message);
+            // The parser could not be started: likely the machine, not the file.
+            return new MediaMetadata(null, null, null, MetadataProbeStatus.Failed, ex.Message, Transient: process is null);
         }
         finally
         {
@@ -222,6 +275,11 @@ internal sealed class MetadataProbe
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException) { }
     }
+
+    // 32 = ERROR_SHARING_VIOLATION, 33 = ERROR_LOCK_VIOLATION: another program has the file for
+    // now. The code is on the IOException itself or on the Win32Exception it wraps.
+    internal static bool IsSharingViolation(Exception ex) => ex is IOException &&
+        ((ex.HResult & 0xffff) is 32 or 33 || ex.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 32 or 33 });
 
     internal static MediaMetadata Parse(string json)
     {

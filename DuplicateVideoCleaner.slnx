@@ -1,4 +1,9 @@
 <Solution>
+  <!-- Built only by the Tests project, which publishes it into its output. A second, solution-level
+       build of the same project raced the publish for the same output files. -->
+  <Project Path="DuplicateVideoCleaner.SandboxFixture/DuplicateVideoCleaner.SandboxFixture.csproj">
+    <Build Project="false" />
+  </Project>
   <Project Path="DuplicateVideoCleaner.Tests/DuplicateVideoCleaner.Tests.csproj" />
   <Project Path="DuplicateVideoCleaner.UiTests/DuplicateVideoCleaner.UiTests.csproj" />
   <Project Path="DuplicateVideoCleaner.Core/DuplicateVideoCleaner.Core.csproj" />

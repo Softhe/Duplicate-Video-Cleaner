@@ -88,16 +88,22 @@ try {
     if ($RunUiTests) {
         $priorAppOverride = $env:DVC_TEST_APP_PATH
         $priorVideoEvidence = $env:DVC_TEST_VIDEO_EVIDENCE
+        $priorSafety = $env:DVC_TEST_SAFETY_EVIDENCE
         try {
             $env:DVC_TEST_APP_PATH = Join-Path $install 'DuplicateVideoCleaner.exe'
             $env:DVC_TEST_VIDEO_EVIDENCE = Join-Path $sandbox 'sandboxed-video.json'
+            $env:DVC_TEST_SAFETY_EVIDENCE = Join-Path $sandbox 'review-safety.json'
+            # A failing UI test leaves a screenshot and its visible state here, kept with the evidence.
+            $env:DVC_TEST_FAILURE_EVIDENCE = $sandbox
             dotnet test (Join-Path $PSScriptRoot '../DuplicateVideoCleaner.UiTests') -c Release --filter 'FullyQualifiedName~WorkspaceWorkflowTests' --logger "trx;LogFileName=$(Join-Path $sandbox 'installed-ui.trx')"
             if ($LASTEXITCODE -ne 0) { throw 'Installed application UI acceptance failed.' }
             dotnet test (Join-Path $PSScriptRoot '../DuplicateVideoCleaner.UiTests') -c Release --filter 'FullyQualifiedName~InstalledVideoWorkflowTests' --logger "trx;LogFileName=$(Join-Path $sandbox 'installed-video.trx')"
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $env:DVC_TEST_VIDEO_EVIDENCE)) { throw 'Installed sandboxed video acceptance failed or did not execute.' }
             $videoEvidence = Get-Content -LiteralPath $env:DVC_TEST_VIDEO_EVIDENCE -Raw | ConvertFrom-Json
             if ($videoEvidence.status -ne 'passed' -or $videoEvidence.executable -ne $env:DVC_TEST_APP_PATH) { throw 'Sandboxed video evidence does not match the installed candidate.' }
-        } finally { $env:DVC_TEST_APP_PATH = $priorAppOverride; $env:DVC_TEST_VIDEO_EVIDENCE = $priorVideoEvidence }
+            $safety = if (Test-Path -LiteralPath $env:DVC_TEST_SAFETY_EVIDENCE) { Get-Content -LiteralPath $env:DVC_TEST_SAFETY_EVIDENCE -Raw | ConvertFrom-Json }
+            if ($safety.status -ne 'passed' -or $safety.executable -ne $env:DVC_TEST_APP_PATH -or @($safety.policies).Count -ne 3) { throw 'Review-safety evidence is missing or does not match the installed candidate.' }
+        } finally { $env:DVC_TEST_APP_PATH = $priorAppOverride; $env:DVC_TEST_VIDEO_EVIDENCE = $priorVideoEvidence; $env:DVC_TEST_SAFETY_EVIDENCE = $priorSafety; $env:DVC_TEST_FAILURE_EVIDENCE = $null }
     }
     Run-Setup (Join-Path $install 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
     if ($registryPaths | Where-Object { Test-Path -LiteralPath $_ }) { throw 'Uninstall registration remained after acceptance test.' }
@@ -109,6 +115,7 @@ try {
         settingsPreserved = 'passed'; upgrade = $(if ($PreviousSetupPath) { 'passed' } else { 'not-exercised' })
         installedUi = $(if ($RunUiTests) { 'passed' } else { 'not-exercised' })
         sandboxedVideo = $(if ($RunUiTests) { 'passed' } else { 'not-exercised' })
+        reviewSafety = $(if ($RunUiTests) { 'passed' } else { 'not-exercised' })
         upgradeSettings = $(if ($PreviousSetupPath) { 'passed' } else { 'not-exercised' })
         previousSettingsWritten = $(if ($PreviousSetupPath) { 'passed' } else { 'not-exercised' })
         candidateSettingsWritten = 'passed'
@@ -133,7 +140,7 @@ try {
     if ($EvidencePath -and (Test-Path -LiteralPath $sandbox)) {
         $evidenceDirectory = Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($EvidencePath))) 'acceptance-evidence'
         [IO.Directory]::CreateDirectory($evidenceDirectory) | Out-Null
-        Get-ChildItem -LiteralPath $sandbox -File | Where-Object Extension -in '.log','.trx','.json' | Copy-Item -Destination $evidenceDirectory
+        Get-ChildItem -LiteralPath $sandbox -File | Where-Object Extension -in '.log','.trx','.json','.png' | Copy-Item -Destination $evidenceDirectory
     }
     Write-Host "Acceptance evidence: $sandbox"
 }

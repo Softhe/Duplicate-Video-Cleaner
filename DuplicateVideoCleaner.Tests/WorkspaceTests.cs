@@ -32,7 +32,15 @@ internal static class WorkspaceTests
         Write(root, "2026-08-02 12-00-00 alone.mp4", 3);
         var (activity, workspace, workflow) = Create(root);
         var progress = new RecordingProgress();
-        var context = new ScanContext(root, 60, KeepMode.Oldest, false);
+
+        // The default (conservative) policy never ticks a suggestion it could not compare.
+        var conservative = await workflow.RunAsync(new ScanContext(root, 60, KeepMode.Oldest, false), new RecordingProgress(), CancellationToken.None);
+        workspace.Load(conservative);
+        Equal(0, workspace.SelectedCount);
+        True(workspace.Reviewed[Path.Combine(root, "2026-08-02 10-00-30 second.mkv")].SuggestRemoval, "The suggestion itself must remain.");
+        True(conservative.Status.Contains("1 weaker suggestion(s) were not ticked"), conservative.Status);
+
+        var context = new ScanContext(root, 60, KeepMode.Oldest, false, AutoSelection: AutoSelection.TimestampBased);
         workspace.Begin(context);
         var outcome = await workflow.RunAsync(context, progress, CancellationToken.None);
         workspace.Load(outcome);
@@ -97,7 +105,7 @@ internal static class WorkspaceTests
         Write(root, "2026-08-02 10-00-40 third.mp4", 3);
         var favourite = Write(root, "favourite.mp4", 1);
         var (_, workspace, workflow) = Create(root);
-        var context = new ScanContext(root, 60, KeepMode.Oldest, false, ProtectUndated: true);
+        var context = new ScanContext(root, 60, KeepMode.Oldest, false, ProtectUndated: true, AutoSelection: AutoSelection.TimestampBased);
         workspace.Load(await workflow.RunAsync(context, new RecordingProgress(), CancellationToken.None));
         var group = workspace.Groups.Single();
         var protectedClip = group.Files.Single(file => file.FullPath == favourite);
@@ -128,7 +136,8 @@ internal static class WorkspaceTests
         var keeper = Write(root, "2026-08-02 10-00-00 first.mp4", 1);
         var copy = Write(root, "2026-08-02 10-00-30 second.mkv", 2);
         var (activity, workspace, workflow) = Create(root);
-        workspace.Load(await workflow.RunAsync(new ScanContext(root, 60, KeepMode.Oldest, false), new RecordingProgress(), CancellationToken.None));
+        workspace.Load(await workflow.RunAsync(new ScanContext(root, 60, KeepMode.Oldest, false, AutoSelection: AutoSelection.TimestampBased),
+            new RecordingProgress(), CancellationToken.None));
         Equal(0, workspace.GroupsWithoutSurvivors());
         True(workspace.TryStartRemoval(out var error), error);
         var outcome = await workspace.RemoveAsync(workspace.SelectedFiles(), permanent: false);
