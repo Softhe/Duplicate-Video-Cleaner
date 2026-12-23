@@ -226,7 +226,7 @@
         </StackPanel>
         <Button Grid.Column="1" Content="Cancel scan" Margin="20,0,0,0" Command="{Binding CancelCommand}" AutomationProperties.Name="Cancel scan" />
       </Grid>
-      <TextBlock Text="Scanning only reads file names and metadata. Nothing is moved until you confirm." Style="{StaticResource TertiaryCaptionText}" Margin="0,14,0,0" />
+      <TextBlock Text="Scanning only reads your files. Nothing is moved until you confirm." Style="{StaticResource TertiaryCaptionText}" Margin="0,14,0,0" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>

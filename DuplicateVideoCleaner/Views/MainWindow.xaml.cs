@@ -62,7 +62,7 @@ public partial class MainWindow : Window
         // GetWindowPlacement reports workspace coordinates; add the work-area offset of that monitor.
         var offset = WorkAreaOffset(handle);
         return new WindowPlacementSnapshot(bounds.Left + offset.X, bounds.Top + offset.Y, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top,
-            placement.ShowCmd == ShowMaximized);
+            placement.ShowCmd == ShowMaximized || placement.ShowCmd == ShowMinimized && (placement.Flags & RestoreToMaximized) != 0);
     }
 
     private void RestorePlacement(AppSettings settings)
@@ -95,7 +95,7 @@ public partial class MainWindow : Window
         return (info.Work.Left - info.Monitor.Left, info.Work.Top - info.Monitor.Top);
     }
 
-    private const int ShowMaximized = 3;
+    private const int ShowMinimized = 2, ShowMaximized = 3, RestoreToMaximized = 2;
     private const uint SwpNoZOrder = 0x0004, SwpNoActivate = 0x0010;
     private const uint MonitorDefaultToNearest = 2;
 

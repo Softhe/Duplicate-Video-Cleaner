@@ -122,6 +122,7 @@ internal sealed class ThumbnailService : IThumbnailProvider, IAsyncDisposable
         while (true)
         {
             PendingThumbnail request;
+            CancellationToken running;
             lock (_gate)
             {
                 if (_queue.Count == 0 || _paused || _shutdown.IsCancellationRequested)
@@ -133,9 +134,11 @@ internal sealed class ThumbnailService : IThumbnailProvider, IAsyncDisposable
                 request = _queue.First!.Value;
                 _queue.RemoveFirst();
                 request.Node = null;
+                // Taken with the request, so a pause that follows also stops this one.
+                running = _running.Token;
             }
             ImageSource? image = null;
-            try { image = await LoadAsync(request).ConfigureAwait(false); }
+            try { image = await LoadAsync(request, running).ConfigureAwait(false); }
             catch (OperationCanceledException) { }
             catch (Exception) { }
             Action<ImageSource>[] callbacks;
@@ -151,7 +154,7 @@ internal sealed class ThumbnailService : IThumbnailProvider, IAsyncDisposable
         }
     }
 
-    private async Task<ImageSource?> LoadAsync(PendingThumbnail request)
+    private async Task<ImageSource?> LoadAsync(PendingThumbnail request, CancellationToken running)
     {
         // A file changed since the scan keeps its placeholder, whatever is cached.
         if (!ThumbnailExtractor.IsUnchanged(request.File)) return null;
@@ -161,8 +164,6 @@ internal sealed class ThumbnailService : IThumbnailProvider, IAsyncDisposable
         var frame = cacheable ? _cache!.TryGet(request.Key) : null;
         if (frame is null)
         {
-            CancellationToken running;
-            lock (_gate) running = _running.Token;
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, running);
             frame = await _extractor.ExtractAsync(request.File, request.Duration, stop.Token).ConfigureAwait(false);
             if (frame is not null && cacheable) _cache!.Store(request.Key, frame);

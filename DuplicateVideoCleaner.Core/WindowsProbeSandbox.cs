@@ -75,7 +75,11 @@ internal sealed class WindowsProbeSandbox : IDisposable
         var handle = CreateFile(extended, 0x80000000, share, IntPtr.Zero, 3, 0x08200000, IntPtr.Zero);
         try
         {
-            if (handle.IsInvalid) throw new IOException("The selected media could not be opened read-only.", new Win32Exception(Marshal.GetLastWin32Error()));
+            if (handle.IsInvalid)
+            {
+                var error = new Win32Exception(Marshal.GetLastWin32Error());
+                throw new IOException(FileSnapshot.InUseMessage(error) ?? "The selected media could not be opened read-only.", error);
+            }
             return new FileStream(handle, FileAccess.Read, 1);
         }
         catch { handle.Dispose(); throw; }

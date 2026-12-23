@@ -1,8 +1,29 @@
 # Status
 
-Branch `t3/analyze-bugs-and-ux-improvements`, based on `main` at 7482b6d (1.2.0 released). Nothing is committed yet.
+1.3.0 is released (2026-12-16, `main` at e8054c8).
 
-## Done (version 1.3.0, unreleased)
+## 1.3.1: audit fixes (2026-12-23, unreleased)
+
+Branch `t3/codebase-bug-analysis-fixes`. Findings, fixes and limits: [docs/analysis/AUDIT-2026-12-23.md](docs/analysis/AUDIT-2026-12-23.md).
+
+Release candidates in `release/`, built from a7e5f19 (includes the review fix for locked files):
+setup 392C336443521F59BDCDCD20AA181A18676F26ABCD3FF28A8DD7A938ACABB3D4, portable 25EB3DC7FA1492AD9C521B32AB5D0AD3E01AE3D26028050648DBB6CDFBC468B4.
+
+- Build PC, release build: core 121 passed and 2 skipped, UI 60 passed and 4 skipped. The skipped tests need volumes, ffprobe or a packaged app; the VM ran them.
+- VM "TuneKit test LTSC2021 2026-11-30" (Win10 IoT Enterprise LTSC 2021), updated to 19044.7725, 2 vCPU / 4 GB:
+  - core tests 123/123, with FAT32, exFAT and NTFS disks and real ffprobe;
+  - UI tests 60/60, plus the 4 packaged-app tests in each qualification below;
+  - portable qualification 4/4; setup qualification 7/7 and 4/4, including uninstall;
+  - upgrade from the published 1.3.0 with non-default settings kept;
+  - real drive-letter change on FAT32, exFAT and NTFS: 1.3.1 lists, restores and purges Recovery files. The 1.3.0 code lists none of them.
+- The first VM run was lost: the guest slept after 30 idle minutes and VMware suspended it. Turn sleep off in this guest before a run (`powercfg /change standby-timeout-ac 0`).
+- An earlier round on the packages before that fix passed the same tests.
+- Evidence: `C:\Users\Administrator\TestEvidence\dvc-1.3.1-2026-12-23-r2` (current packages) and `dvc-1.3.1-2026-12-23` (earlier round).
+- Clean-up: the VM is reverted, powered off, and has only its original snapshot.
+- Not tested: network shares, closing a minimised window, Windows 11 in a VM for this version.
+- Pending: merge and release (PR #7). The README links to v1.3.1 downloads, which work once the release is published.
+
+## Done (version 1.3.0)
 
 - Review safety and UX rework from the first analysis (see CHANGELOG, 1.3.0 section).
 - Fixes from the review of the earlier VM testing:
@@ -74,4 +95,4 @@ The VM evidence below covers the earlier 1.3.0 packages. The new comparison and 
 
 ## Pending
 
-- Release 1.3.0: committed and PR opened on the owner's request (2026-12-16); merge, then tag v1.3.0 so the release workflow publishes it.
+- See the audit fixes above.

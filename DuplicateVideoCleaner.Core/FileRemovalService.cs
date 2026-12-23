@@ -188,9 +188,9 @@ internal static class FileRemovalService
         if (!current.Exists) throw new FileNotFoundException("The file no longer exists.", file.FullPath);
         if ((current.Attributes & FileAttributes.ReparsePoint) != 0)
             throw new IOException("The file is a symbolic link or reparse point and cannot be removed.");
-        if (current.Length != file.Size || current.CreationTimeUtc != file.CreationTimeUtc || current.LastWriteTimeUtc != file.LastWriteTimeUtc ||
-            FileSnapshot.GetIdentity(file.FullPath) != file.FileIdentity)
-            throw new IOException("The file changed since the scan. Scan again before removing it.");
+        // The same comparison as survivors and Recovery, including FAT's daylight saving shift.
+        using var source = WindowsProbeSandbox.OpenReadOnlyMedia(file.FullPath, allowWriters: true);
+        FileSnapshot.ValidateReadHandle(source.SafeFileHandle, file);
     }
 
     private static void DeleteFile(VideoCandidate file, bool permanent)

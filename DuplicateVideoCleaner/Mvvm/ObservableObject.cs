@@ -39,7 +39,7 @@ internal sealed class RelayCommand(Action<object?> execute, Func<object?, bool>?
     public void Execute(object? parameter) { if (CanExecute(parameter)) execute(parameter); }
 }
 
-// Async commands report exceptions to the view model rather than crashing the dispatcher.
+// The operation must handle its own exceptions: one that escapes reaches the dispatcher and ends the app.
 internal sealed class AsyncCommand(Func<Task> execute, Func<bool>? canExecute = null) : ICommand
 {
     private bool _running;

@@ -416,6 +416,12 @@ internal sealed class ReviewViewModel : ObservableObject
             Reload();
             Status = "Retrying checks was cancelled. Results that finished were kept.";
         }
+        catch (Exception ex)
+        {
+            Reload();
+            Status = $"Retrying checks stopped: {ex.Message} Results that finished were kept.";
+            _main.Activity.Add("Retrying checks stopped", ex.Message, false);
+        }
         finally
         {
             _checksCancellation = null;

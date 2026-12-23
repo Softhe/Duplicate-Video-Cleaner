@@ -165,10 +165,17 @@ internal sealed class ScanViewModel : ObservableObject, IScanProgress
         CommandManager.InvalidateRequerySuggested();
     }
 
+    // Explorer's "Copy as path" adds quotes, and "D:" alone would mean that drive's current directory.
+    internal static string NormalizeFolder(string folder)
+    {
+        folder = folder.Trim().Trim('"').Trim();
+        return folder.Length == 2 && folder[1] == ':' ? folder + Path.DirectorySeparatorChar : folder;
+    }
+
     internal async Task ScanAsync(Func<string, IEnumerable<string>, CancellationToken, string?>? diagnosticWriter = null)
     {
         if (_main.IsBusy) return;
-        var root = Folder.Trim();
+        var root = NormalizeFolder(Folder);
         if (!Directory.Exists(root))
         {
             _main.Navigate(WorkspacePage.Scan);
@@ -177,6 +184,9 @@ internal sealed class ScanViewModel : ObservableObject, IScanProgress
             return;
         }
 
+        // Refused while the window is closing.
+        if (!_main.TryBeginBusy(BusyOperation.Scan)) return;
+        Folder = root;
         var workspace = _main.Workspace;
         workspace.Clear();
         _main.Review.Reload();
@@ -189,7 +199,6 @@ internal sealed class ScanViewModel : ObservableObject, IScanProgress
         using var cancellation = new CancellationTokenSource();
         _cancellation = cancellation;
         _cancelling = false;
-        _main.TryBeginBusy(BusyOperation.Scan);
         Status = "Scanning video files…";
         CurrentFile = string.Empty;
         ProgressIndeterminate = true;
@@ -255,6 +264,9 @@ internal sealed class ScanViewModel : ObservableObject, IScanProgress
     {
         _pollCancellation?.Cancel();
         _pollCancellation = null;
+        // Content verification may follow and take much longer than the metadata.
+        ProgressIndeterminate = true;
+        CurrentFile = string.Empty;
     }
 
     // Polls the latest snapshot instead of posting one update per file.

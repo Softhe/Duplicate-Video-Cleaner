@@ -34,7 +34,7 @@ internal sealed class MainViewModel : ObservableObject
         Review = new ReviewViewModel(this);
         ActivityPage = new ActivityViewModel(this, recoveryList);
         NavigateCommand = new RelayCommand(parameter => Navigate(parameter is WorkspacePage page ? page : Enum.Parse<WorkspacePage>((string)parameter!)),
-            parameter => !IsBusy && (parameter is not (WorkspacePage.Review or "Review") || Workspace.HasResults));
+            parameter => !IsBusy && !HasDialog && (parameter is not (WorkspacePage.Review or "Review") || Workspace.HasResults));
         SetThemeCommand = new RelayCommand(parameter => Theme = Enum.Parse<ThemePreference>((string)parameter!));
         Activity.Add("Ready", "No file operations have been performed.", true);
     }
@@ -116,7 +116,7 @@ internal sealed class MainViewModel : ObservableObject
     public DialogViewModel? Dialog
     {
         get => _dialog;
-        private set { if (Set(ref _dialog, value)) Raise(nameof(HasDialog)); }
+        private set { if (Set(ref _dialog, value)) { Raise(nameof(HasDialog)); CommandManager.InvalidateRequerySuggested(); } }
     }
     public bool HasDialog => Dialog is not null;
 
@@ -163,7 +163,7 @@ internal sealed class MainViewModel : ObservableObject
     }
 
     // The folder the user chose; Recovery and the cleanup log fall back to it before a scan.
-    internal string ChosenFolder => Scan.Folder.Trim();
+    internal string ChosenFolder => ScanViewModel.NormalizeFolder(Scan.Folder);
 
     internal void RememberFolder(string folder) => _settings = _settings.WithRecentFolder(folder);
 

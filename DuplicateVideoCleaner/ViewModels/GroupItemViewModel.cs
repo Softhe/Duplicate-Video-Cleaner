@@ -240,7 +240,7 @@ internal sealed class FileItemViewModel : ObservableObject
     public string AutomationName { get; }
     public bool CanSelect => Reviewed.CanRemove;
     public bool CannotSelect => !CanSelect;
-    public string CannotSelectText => Candidate.IsProtected ? "Protected" : "Kept: no match";
+    public string CannotSelectText => Candidate.IsProtected ? "Protected" : Reviewed.ContentLabel ?? "Kept: no match";
 
     // What happens to the file when the user confirms: Keep | Remove | Protected.
     public string ActionKey => Candidate.IsProtected ? "Protected" : IsSelected ? "Remove" : "Keep";

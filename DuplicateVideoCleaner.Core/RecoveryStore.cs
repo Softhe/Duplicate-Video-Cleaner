@@ -155,7 +155,7 @@ internal static partial class RecoveryStore
             current.LastWriteTimeUtc, TimestampSource.CreationTime, current.Size,
             current.CreationTimeUtc, current.LastWriteTimeUtc, current.PayloadIdentity);
         using var journal = OpenJournal(current, "PURGE ATTEMPT");
-        try { FileSnapshot.DeleteValidated(candidate); }
+        try { FileSnapshot.DeleteValidated(candidate, includeReadOnly: true); }
         catch { TryRecordFailure(journal, "PURGE FAILED"); throw; }
         return FinishJournal(journal, "PURGE SUCCESS");
     }
@@ -197,18 +197,29 @@ internal static partial class RecoveryStore
         var entry = JsonSerializer.Deserialize<RecoveryEntry>(stream) ?? throw new IOException("The recovery manifest is empty.");
         var directory = Path.GetDirectoryName(Path.GetFullPath(manifest))!;
         var recovery = Path.GetDirectoryName(directory)!;
-        var archived = string.Equals(Path.GetFileName(recovery), HistoryDirectoryName, StringComparison.OrdinalIgnoreCase);
-        if (archived) recovery = Path.GetDirectoryName(recovery)!;
-        var source = Path.GetDirectoryName(recovery)!;
-        var originalDirectory = archived ? Path.Combine(recovery, Path.GetFileName(directory)) : directory;
+        if (string.Equals(Path.GetFileName(recovery), HistoryDirectoryName, StringComparison.OrdinalIgnoreCase)) recovery = Path.GetDirectoryName(recovery)!;
+        // The recorded paths must agree with each other: the entry folder in the Recovery folder
+        // beside the original file.
         if (!Guid.TryParseExact(Path.GetFileName(directory), "N", out _) ||
             !string.Equals(Path.GetFileName(recovery), DirectoryName, StringComparison.OrdinalIgnoreCase) ||
-            !Path.IsPathFullyQualified(entry.OriginalPath) ||
-            !string.Equals(Path.GetDirectoryName(Path.GetFullPath(entry.OriginalPath)), source, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(Path.GetFullPath(entry.StoredPath), Path.Combine(originalDirectory, "payload.dvc"), StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(Path.GetFullPath(entry.ManifestPath), Path.Combine(originalDirectory, "intent.json"), StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrWhiteSpace(entry.FileIdentity) || entry.Size < 0)
+            entry.OriginalPath is null || !Path.IsPathFullyQualified(entry.OriginalPath) ||
+            string.IsNullOrEmpty(Path.GetFileName(entry.OriginalPath)) ||
+            string.IsNullOrWhiteSpace(entry.FileIdentity) || entry.Size < 0 ||
+            Path.GetDirectoryName(Path.GetFullPath(entry.OriginalPath)) is not { } recordedSource ||
+            !SamePath(entry.StoredPath, Path.Combine(recordedSource, DirectoryName, Path.GetFileName(directory), "payload.dvc")) ||
+            !SamePath(entry.ManifestPath, Path.Combine(recordedSource, DirectoryName, Path.GetFileName(directory), "intent.json")))
             throw new IOException("The recovery manifest contains an invalid location or snapshot.");
-        return archived ? entry with { ManifestPath = Path.GetFullPath(manifest), StoredPath = Path.Combine(directory, "payload.dvc") } : entry;
+        // The folder may since have been renamed, given another drive letter, or be reached by another
+        // path (a mapped drive, a link). Every path is therefore derived from where the entry was read;
+        // only the file name comes from the manifest. Restore and purge still require the payload's identity.
+        return entry with
+        {
+            OriginalPath = Path.Combine(Path.GetDirectoryName(recovery)!, Path.GetFileName(entry.OriginalPath)),
+            StoredPath = Path.Combine(directory, "payload.dvc"),
+            ManifestPath = Path.GetFullPath(manifest)
+        };
+
+        static bool SamePath(string? recorded, string expected) => recorded is not null &&
+            string.Equals(Path.GetFullPath(recorded), expected, StringComparison.OrdinalIgnoreCase);
     }
 }
