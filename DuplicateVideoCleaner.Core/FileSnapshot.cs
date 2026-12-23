@@ -26,29 +26,55 @@ internal static class FileSnapshot
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return 1; }
     }
 
-    internal static void DeleteValidated(VideoCandidate file)
+    // Windows refuses to delete a read-only file. A video in its folder keeps that protection;
+    // includeReadOnly is for Recovery payloads, which the user already removed and confirmed.
+    internal static void DeleteValidated(VideoCandidate file, bool includeReadOnly = false)
     {
         using var directories = PinDirectories(Path.GetDirectoryName(Path.GetFullPath(file.FullPath))!);
-        using var handle = OpenValidated(file);
+        // Attribute access is asked for only when needed: a folder may allow deleting but not that.
+        using var handle = OpenValidated(file, writeAttributes: includeReadOnly && (File.GetAttributes(file.FullPath) & FileAttributes.ReadOnly) != 0);
+        if (!GetFileInformationByHandle(handle, out var information))
+            throw new IOException("The validated file could not be read.", new Win32Exception(Marshal.GetLastWin32Error()));
+        var readOnly = (information.FileAttributes & (uint)FileAttributes.ReadOnly) != 0;
+        if (readOnly && !includeReadOnly)
+            throw new IOException("The file is read-only, so it was not deleted. Clear its read-only attribute, or move it to Recovery instead.");
+        if (readOnly) SetAttributes(handle, information.FileAttributes & ~(uint)FileAttributes.ReadOnly);
         var disposition = new FileDispositionInformation { DeleteFile = true };
-        if (!SetFileInformationByHandle(handle, 4, ref disposition, 1))
-            throw new IOException("The validated file could not be removed.", new Win32Exception(Marshal.GetLastWin32Error()));
+        var deleted = SetFileInformationByHandle(handle, 4, ref disposition, 1);
+        var error = Marshal.GetLastWin32Error();
+        // Attributes belong to the file, not the name: other hard links stay read-only.
+        if (readOnly) try { SetAttributes(handle, information.FileAttributes); } catch (IOException) { }
+        if (!deleted) throw new IOException("The validated file could not be removed. " + new Win32Exception(error).Message, new Win32Exception(error));
     }
 
-    internal static SafeFileHandle OpenValidated(VideoCandidate file)
+    private static void SetAttributes(SafeFileHandle handle, uint attributes)
+    {
+        // Zero times are left unchanged; zero attributes would be too, so "none" is FILE_ATTRIBUTE_NORMAL.
+        var basic = new FileBasicInformation { FileAttributes = attributes == 0 ? (uint)FileAttributes.Normal : attributes };
+        if (!SetBasicInformation(handle, 0, ref basic, (uint)Marshal.SizeOf<FileBasicInformation>()))
+            throw new IOException("The file attributes could not be changed.", new Win32Exception(Marshal.GetLastWin32Error()));
+    }
+
+    internal static SafeFileHandle OpenValidated(VideoCandidate file, bool writeAttributes = false)
     {
         // Keep validation and deletion bound to one object, even if its path is replaced.
-        const uint genericRead = 0x80000000, deleteAccess = 0x00010000;
+        const uint genericRead = 0x80000000, deleteAccess = 0x00010000, writeAttributesAccess = 0x00000100;
         const uint shareRead = 1, openExisting = 3, openReparsePoint = 0x00200000;
         var path = Path.GetFullPath(file.FullPath);
         if (!path.StartsWith(@"\\?\", StringComparison.Ordinal))
             path = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
-        var handle = CreateFile(path, genericRead | deleteAccess, shareRead,
+        var handle = CreateFile(path, genericRead | deleteAccess | (writeAttributes ? writeAttributesAccess : 0), shareRead,
             IntPtr.Zero, openExisting, openReparsePoint, IntPtr.Zero);
         try
         {
             if (handle.IsInvalid)
-                throw new IOException("The file could not be opened safely for removal.", new Win32Exception(Marshal.GetLastWin32Error()));
+            {
+                var error = new Win32Exception(Marshal.GetLastWin32Error());
+                // 32 = ERROR_SHARING_VIOLATION.
+                throw new IOException(error.NativeErrorCode == 32
+                    ? "The file is in use by another program. Close that program and try again."
+                    : "The file could not be opened safely for removal. " + error.Message, error);
+            }
             ValidateReadHandle(handle, file);
             return handle;
         }
@@ -90,8 +116,12 @@ internal static class FileSnapshot
             throw new IOException("A metadata or removal source must be a regular file, not a reparse point.");
         var identity = $"{info.VolumeSerialNumber:X8}:{info.FileIndexHigh:X8}{info.FileIndexLow:X8}";
         var size = ((long)info.FileSizeHigh << 32) | info.FileSizeLow;
-        static DateTime Utc(System.Runtime.InteropServices.ComTypes.FILETIME time) =>
-            DateTime.FromFileTimeUtc(((long)time.dwHighDateTime << 32) | (uint)time.dwLowDateTime);
+        // A damaged volume can hold times DateTime cannot represent; that is one unreadable file.
+        static DateTime Utc(System.Runtime.InteropServices.ComTypes.FILETIME time)
+        {
+            try { return DateTime.FromFileTimeUtc(((long)time.dwHighDateTime << 32) | (uint)time.dwLowDateTime); }
+            catch (ArgumentOutOfRangeException ex) { throw new IOException("The file has an invalid timestamp.", ex); }
+        }
         var creation = Utc(info.CreationTime);
         return new VideoCandidate(Path.GetFullPath(fullPath), Path.GetFileName(fullPath), creation,
             TimestampSource.CreationTime, size, creation, Utc(info.LastWriteTime), identity);
@@ -261,6 +291,17 @@ internal static class FileSnapshot
     {
         [MarshalAs(UnmanagedType.U1)] public bool DeleteFile;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileBasicInformation
+    {
+        public long CreationTime, LastAccessTime, LastWriteTime, ChangeTime;
+        public uint FileAttributes;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "SetFileInformationByHandle")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetBasicInformation(SafeFileHandle handle, int informationClass, ref FileBasicInformation information, uint size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateFileW")]
     private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);

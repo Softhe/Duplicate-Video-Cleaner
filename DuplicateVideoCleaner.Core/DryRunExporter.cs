@@ -19,7 +19,7 @@ internal static class DryRunExporter
         var textPath = Path.Combine(destination, $"DuplicateVideoDryRun-{stamp}.txt");
         var errors = new List<string>();
         string? successfulCsv = null, successfulText = null;
-        try { AtomicWrite(csvPath, writer => WriteCsv(writer, context, cancellationToken), cancellationToken); successfulCsv = csvPath; } catch (Exception ex) { errors.Add($"CSV: {ex.Message}"); }
+        try { AtomicWrite(csvPath, writer => WriteCsv(writer, context, cancellationToken), cancellationToken, byteOrderMark: true); successfulCsv = csvPath; } catch (Exception ex) { errors.Add($"CSV: {ex.Message}"); }
         try { AtomicWrite(textPath, writer => WriteText(writer, context, cancellationToken), cancellationToken); successfulText = textPath; } catch (Exception ex) { errors.Add($"Text: {ex.Message}"); }
         return new ExportResult(successfulCsv, successfulText, errors);
     }
@@ -96,13 +96,14 @@ internal static class DryRunExporter
             value = "'" + value;
         return value.IndexOfAny([',', '"', '\r', '\n']) >= 0 ? $"\"{value.Replace("\"", "\"\"")}\"" : value;
     }
-    private static void AtomicWrite(string path, Action<TextWriter> write, CancellationToken cancellationToken)
+    private static void AtomicWrite(string path, Action<TextWriter> write, CancellationToken cancellationToken, bool byteOrderMark = false)
     {
+        // Excel reads a CSV without a byte order mark as ANSI and garbles non-ASCII file names.
         var temporary = path + ".tmp";
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using (var writer = new StreamWriter(temporary, false, new UTF8Encoding(false))) write(writer);
+            using (var writer = new StreamWriter(temporary, false, new UTF8Encoding(byteOrderMark))) write(writer);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, path, false);
         }

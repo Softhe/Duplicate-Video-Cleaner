@@ -8,14 +8,14 @@ Duplicate Video Cleaner groups `.mp4` and `.mkv` files by their timestamps. It c
 
 ## Download
 
-Windows x64. Both 1.3.0 packages include .NET, ffprobe and ffmpeg.
+Windows x64. Both 1.3.1 packages include .NET, ffprobe and ffmpeg.
 
 | Download | How to use it |
 | --- | --- |
-| [Setup EXE](https://github.com/Softhe/Duplicate-Video-Cleaner/releases/download/v1.3.0/DuplicateVideoCleaner-1.3.0-win-x64-setup.exe) | Run setup, then open the app from the Start menu. Installs for your Windows account without administrator rights. |
-| [Portable ZIP](https://github.com/Softhe/Duplicate-Video-Cleaner/releases/download/v1.3.0/DuplicateVideoCleaner-1.3.0-win-x64-portable.zip) | Extract the entire archive, then run `DuplicateVideoCleaner.exe` from the extracted folder. Keep the bundled `tools` folder beside it. No installation is required. |
+| [Setup EXE](https://github.com/Softhe/Duplicate-Video-Cleaner/releases/download/v1.3.1/DuplicateVideoCleaner-1.3.1-win-x64-setup.exe) | Run setup, then open the app from the Start menu. Installs for your Windows account without administrator rights. |
+| [Portable ZIP](https://github.com/Softhe/Duplicate-Video-Cleaner/releases/download/v1.3.1/DuplicateVideoCleaner-1.3.1-win-x64-portable.zip) | Extract the entire archive, then run `DuplicateVideoCleaner.exe` from the extracted folder. Keep the bundled `tools` folder beside it. No installation is required. |
 
-[Download checksums](https://github.com/Softhe/Duplicate-Video-Cleaner/releases/download/v1.3.0/SHA256SUMS.txt) · [Release notes](https://github.com/Softhe/Duplicate-Video-Cleaner/releases/tag/v1.3.0)
+[Download checksums](https://github.com/Softhe/Duplicate-Video-Cleaner/releases/download/v1.3.1/SHA256SUMS.txt) · [Release notes](https://github.com/Softhe/Duplicate-Video-Cleaner/releases/tag/v1.3.1)
 
 The published setup is unsigned. Preferences are saved in your Windows user profile. Uninstall through Windows Installed apps; it removes the thumbnail cache but keeps preferences. Recovery media stays with its source folder and is not removed by uninstall.
 
@@ -101,7 +101,7 @@ These files, and files found **Different**, are never ticked automatically, what
 
 ## Safety and activity
 
-Before removing a file, the app checks its size, creation time, last-write time, and Windows file identity against the scan. Changed files, missing scan snapshots, and files that are symbolic links or reparse points are rejected. Both removal modes validate the same open file object and reject active writers. Links found inside the scanned folder are never followed. The chosen folder, or a folder above it, may be a junction, directory symbolic link, or mounted volume. The app then holds both the link and the folders it resolves to open, so neither can be replaced during an operation. Recovery performs a same-volume move into .DuplicateVideoCleaner-Recovery beside each source file, with a durable record of its original location. Open **Activity & Recovery** to restore files without overwriting existing paths, or permanently delete them. Select several entries, or use **Select all**, to restore or delete them together; the list shows each file's size and the total. Recovery does not free storage until permanent deletion. Keep recovery folders at their original locations. On FAT32 and exFAT drives, such as SD cards and many USB sticks, Windows file IDs change when a file moves between folders. The app therefore records each file's new identity once it is in Recovery, and restore and permanent deletion require that identity on every drive. On FAT drives they also allow the one-hour timestamp shift that FAT shows after a daylight saving change.
+Before removing a file, the app checks its size, creation time, last-write time, and Windows file identity against the scan. Changed files, missing scan snapshots, and files that are symbolic links or reparse points are rejected. Both removal modes validate the same open file object and reject active writers. Links found inside the scanned folder are never followed. The chosen folder, or a folder above it, may be a junction, directory symbolic link, or mounted volume. The app then holds both the link and the folders it resolves to open, so neither can be replaced during an operation. Recovery performs a same-volume move into .DuplicateVideoCleaner-Recovery beside each source file, with a durable record of its original location. Open **Activity & Recovery** to restore files without overwriting existing paths, or permanently delete them. Select several entries, or use **Select all**, to restore or delete them together; the list shows each file's size and the total. Recovery does not free storage until permanent deletion. Keep each recovery folder beside its videos: the parent folder may be renamed or get another drive letter, but files copied to another drive cannot be restored by the app. On FAT32 and exFAT drives, such as SD cards and many USB sticks, Windows file IDs change when a file moves between folders. The app therefore records each file's new identity once it is in Recovery, and restore and permanent deletion require that identity on every drive. On FAT drives they also allow the one-hour timestamp shift that FAT shows after a daylight saving change.
 
 Metadata probes run in a zero-capability Windows AppContainer with a one-process job, memory and CPU limits, bounded output, and a timeout. The broker opens each video read-only, validates it against the scan, and passes only that open handle to ffprobe, which reads it through its seekable `fd:` input. The AppContainer cannot open the original path or any other user file, and original media ACLs are unchanged. No media is copied, so scans need no temporary disk space for videos. Sandbox setup failures stop metadata probing without an unrestricted fallback. CSV exports neutralize formula prefixes before spreadsheet programs open them.
 
@@ -142,8 +142,8 @@ The reviewed FFmpeg version, dated asset, expected SHA256, source revision, and 
 
 ```powershell
 ./build/Test-BuildScripts.ps1 -VerifyDependency
-./build/Test-InstalledSetup.ps1 -SetupPath ./release/DuplicateVideoCleaner-1.3.0-win-x64-setup.exe -PreviousSetupPath C:/path/to/1.1.3-setup.exe -RequireVirtualMachine -RunUiTests -EvidencePath ./release/installer-acceptance.json
-./build/Test-PortablePackage.ps1 -ArchivePath ./release/DuplicateVideoCleaner-1.3.0-win-x64-portable.zip -RequireVirtualMachine -RunUiTests -EvidencePath ./release/portable-acceptance.json
+./build/Test-InstalledSetup.ps1 -SetupPath ./release/DuplicateVideoCleaner-1.3.1-win-x64-setup.exe -PreviousSetupPath C:/path/to/1.1.3-setup.exe -RequireVirtualMachine -RunUiTests -EvidencePath ./release/installer-acceptance.json
+./build/Test-PortablePackage.ps1 -ArchivePath ./release/DuplicateVideoCleaner-1.3.1-win-x64-portable.zip -RequireVirtualMachine -RunUiTests -EvidencePath ./release/portable-acceptance.json
 ```
 
 The setup check refuses to run if this app is already installed. It uses a temporary install directory and isolated preferences, verifies the payload, bundled ffprobe and ffmpeg, launches the app, and checks uninstall cleanup. Acceptance preserves its evidence. Public release requires VM acceptance of the exact setup checksum, upgrade, preferences, installed UI, and uninstall.
@@ -155,7 +155,7 @@ Qualification also launches the previous installed application to save non-defau
 To test real video metadata through the UI, use a valid MP4 fixture. Run this in a separate PowerShell session so test overrides end with that session:
 
 ```powershell
-$env:DVC_TEST_FFPROBE = (Resolve-Path release/DuplicateVideoCleaner-1.3.0-win-x64-portable/tools/ffprobe.exe).Path
+$env:DVC_TEST_FFPROBE = (Resolve-Path release/DuplicateVideoCleaner-1.3.1-win-x64-portable/tools/ffprobe.exe).Path
 $env:DVC_TEST_MEDIA = (Resolve-Path C:/path/to/sample.mp4).Path
 dotnet test DuplicateVideoCleaner.UiTests/DuplicateVideoCleaner.UiTests.csproj -c Release --filter MetadataSuccessReachesReviewConfidenceAndExport
 Remove-Item Env:DVC_TEST_FFPROBE, Env:DVC_TEST_MEDIA
@@ -171,7 +171,7 @@ The tool captures the app with PrintWindow, without including the desktop backgr
 
 The core checks cover scanning, settings, sandbox isolation, metadata, confidence, export, object-bound removal and Recovery. Review lists every group and file in virtualised lists, and builds file rows only for the group on screen. Activity keeps the latest 200 entries. The UI checks cover navigation, selection, scan cancellation, confirmation defaults, and review/export behavior.
 
-Selection uses indexed per-file and per-group totals, so toggling one file does not traverse the entire library. Reproduce the synthetic metadata cache and selection measurements with `./build/Measure-Performance.ps1 -FfprobePath ./release/DuplicateVideoCleaner-1.3.0-win-x64-portable/tools/ffprobe.exe`. See [performance measurements and their limits](docs/PERFORMANCE.md). The measurements use generated video and in-memory records, not private recordings or a claim about real-library throughput.
+Selection uses indexed per-file and per-group totals, so toggling one file does not traverse the entire library. Reproduce the synthetic metadata cache and selection measurements with `./build/Measure-Performance.ps1 -FfprobePath ./release/DuplicateVideoCleaner-1.3.1-win-x64-portable/tools/ffprobe.exe`. See [performance measurements and their limits](docs/PERFORMANCE.md). The measurements use generated video and in-memory records, not private recordings or a claim about real-library throughput.
 
 </details>
 

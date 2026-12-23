@@ -123,7 +123,7 @@
                 <TextBlock Text="Duplicate Video Cleaner" Style="{StaticResource BodyStrongText}" />
                 <TextBlock Style="{StaticResource CaptionText}" Margin="0,2,0,0" Text="{Binding Version, StringFormat=Version {0}}" />
                 <TextBlock Style="{StaticResource CaptionText}" Margin="0,6,0,0" TextWrapping="Wrap"
-                           Text="Groups videos recorded close together. It does not compare video content, so review every selection before removing it." />
+                           Text="Groups videos recorded close together. Unless Verify identical content is on, it does not compare video content, so review every selection before removing it." />
               </StackPanel>
             </Border>
           </Popup>

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.1 - 2026-12-23
+
+- Recovery works after its folder was renamed, got another drive letter, or is opened through a mapped drive or link. Before, its files could not be restored or deleted in the app.
+- Files without a creation time (some FAT drives and network shares) use their modified time. Before, those without a date in the name were all grouped as one recording.
+- A file with an invalid timestamp is skipped and reported instead of stopping the scan.
+- Read-only files can be permanently deleted from Recovery. Deleting one directly is still refused, and the message now says why.
+- A file that another program is using is named as the reason when it cannot be removed.
+- CSV reports open in Excel with å, ä, ö and other non-ASCII letters intact.
+- An unexpected error during **Retry checks** is reported instead of closing the app.
+- The scan accepts a path pasted with quotes, and `D:` means the root of that drive.
+- The progress bar no longer stays at 100% while content is verified, files changed since the scan are labelled as such, page shortcuts wait for an open confirmation, and a window closed while minimised reopens maximised if it was.
+
 ## 1.3.0 - 2026-12-16
 
 ### Safer removal

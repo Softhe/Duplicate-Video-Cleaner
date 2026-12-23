@@ -161,8 +161,10 @@ public static partial class DuplicateScanner
     {
         if (TryParseFileNameTimestamp(fileName, out var timestamp)) return (timestamp, TimestampSource.FileName);
 
-        // A copy can reset creation time while preserving the original last-write time.
-        if (lastWriteTime is { } modified && modified < creationTime)
+        // A copy can reset creation time while preserving the original last-write time. FAT volumes
+        // and some network shares report 1601 (FILETIME 0) when they hold no creation time; using it
+        // would group every such file as one recording.
+        if (lastWriteTime is { } modified && (modified < creationTime || creationTime.Year <= 1601))
             return (modified, TimestampSource.LastWriteTime);
 
         return (creationTime, TimestampSource.CreationTime);
