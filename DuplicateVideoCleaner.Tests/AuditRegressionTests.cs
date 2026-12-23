@@ -62,10 +62,18 @@ internal static class AuditRegressionTests
     {
         Write(root, "2026-08-02 10-00-00 first.mp4");
         var copy = Write(root, "2026-08-02 10-00-30 second.mp4");
-        var workspace = await Scan(root, verify: false);
-        using var held = new FileStream(copy, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
-        var outcome = await workspace.RemoveAsync(workspace.SelectedFiles(), permanent: false);
-        Check(File.Exists(copy) && outcome.Message.Contains("in use by another program"), outcome.Message);
+        var wrong = new List<string>();
+        foreach (var verify in new[] { false, true })
+        foreach (var permanent in new[] { false, true })
+        foreach (var share in new[] { FileShare.ReadWrite, FileShare.None })
+        {
+            var workspace = await Scan(root, verify);
+            using var held = new FileStream(copy, FileMode.Open, FileAccess.ReadWrite, share);
+            var outcome = await workspace.RemoveAsync(workspace.SelectedFiles(), permanent);
+            if (!File.Exists(copy) || !outcome.Message.Contains("in use by another program"))
+                wrong.Add($"verify {verify}, permanent {permanent}, share {share}: {outcome.Message}");
+        }
+        Check(wrong.Count == 0, string.Join(" | ", wrong));
     });
 
     private static Task RenamedParent() => WithFolder(async root =>

@@ -55,6 +55,11 @@ internal static class FileSnapshot
             throw new IOException("The file attributes could not be changed.", new Win32Exception(Marshal.GetLastWin32Error()));
     }
 
+    // 32 = ERROR_SHARING_VIOLATION.
+    internal static string? InUseMessage(Win32Exception error) => error.NativeErrorCode == 32
+        ? "The file is in use by another program. Close that program and try again."
+        : null;
+
     internal static SafeFileHandle OpenValidated(VideoCandidate file, bool writeAttributes = false)
     {
         // Keep validation and deletion bound to one object, even if its path is replaced.
@@ -70,10 +75,7 @@ internal static class FileSnapshot
             if (handle.IsInvalid)
             {
                 var error = new Win32Exception(Marshal.GetLastWin32Error());
-                // 32 = ERROR_SHARING_VIOLATION.
-                throw new IOException(error.NativeErrorCode == 32
-                    ? "The file is in use by another program. Close that program and try again."
-                    : "The file could not be opened safely for removal. " + error.Message, error);
+                throw new IOException(InUseMessage(error) ?? "The file could not be opened safely for removal. " + error.Message, error);
             }
             ValidateReadHandle(handle, file);
             return handle;

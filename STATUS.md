@@ -6,7 +6,7 @@
 
 Branch `t3/codebase-bug-analysis-fixes`. Findings, fixes and limits: [docs/analysis/AUDIT-2026-12-23.md](docs/analysis/AUDIT-2026-12-23.md).
 
-Release candidates in `release/` (built from this worktree, final README and CHANGELOG included):
+The VM round below tested these packages, built before the review fix for exclusively locked files. New packages are needed for the release:
 setup A4ED179FE20DAE7E6AB9D430FD095D9DAFCFBF368485E3369370C8F5C7F69C79, portable 3B440A732A73B5ADE6A9AD53AB6A5034353AB0B42786A26E9B0A8F1224011463.
 
 - Build PC, release build: core 121 passed and 2 skipped, UI 60 passed and 4 skipped. The skipped tests need volumes, ffprobe or a packaged app; the VM ran them.
@@ -17,6 +17,7 @@ setup A4ED179FE20DAE7E6AB9D430FD095D9DAFCFBF368485E3369370C8F5C7F69C79, portable
   - upgrade from the published 1.3.0 with non-default settings kept;
   - real drive-letter change on FAT32, exFAT and NTFS: 1.3.1 lists, restores and purges Recovery files. The 1.3.0 code lists none of them.
 - The first VM run was lost: the guest slept after 30 idle minutes and VMware suspended it. Turn sleep off in this guest before a run (`powercfg /change standby-timeout-ac 0`).
+- Review fix after the VM round: a file another program has locked against reading, or locked while verified copies are compared, is now also reported as in use. Unit test: `FileInUse`, 8 combinations. Not yet run in a VM.
 - Evidence: `C:\Users\Administrator\TestEvidence\dvc-1.3.1-2026-12-23` (`evidence-full` is the complete run).
 - Clean-up: the VM is reverted, powered off, and has only its original snapshot.
 - Not tested: network shares, closing a minimised window, Windows 11 in a VM for this version.
